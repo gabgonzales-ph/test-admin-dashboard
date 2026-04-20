@@ -1,0 +1,423 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { motion } from "framer-motion";
+import {
+  FileText,
+  Newspaper,
+  Image as ImageIcon,
+  TrendingUp,
+  LucideIcon,
+  Users,
+  Activity,
+  Eye,
+  Edit,
+  Trash2,
+  Plus,
+  FolderTree,
+} from "lucide-react";
+import { UserRole } from "@/context/AuthContext";
+import { RoleGate, getUserCapabilities} from "@/components/RoleBasedAccess";
+import { useGetArticlesManage, useGetBannersManage, useGetAuditLogs, useGetUsers, useGetCategories, useGetOrdinances } from "@/hooks/useApi";
+
+// --- TYPES ---
+type StatCardData = {
+  icon: LucideIcon;
+  title: string;
+  value: string;
+  subtitle: string;
+  colorName: "green" | "blue" | "purple" | "amber" | "indigo";
+  trend?: string;
+  loading: boolean;
+};
+
+interface AuditLog {
+  audit_id: number;
+  user_id: number;
+  action_type: string;
+  entity: string;
+  entity_id: number | null;
+  details: Record<string, unknown> | null;
+  timestamp: string;
+  user?: {
+    username: string;
+  };
+}
+
+// Consolidated dashboard stats interface for a single source of truth
+interface DashboardStats {
+  total_users: number;
+  total_articles: number;
+  total_categories: number;
+  total_ordinances: number;
+  active_banners: number;
+}
+
+interface DashboardOverviewProps {
+  setActiveSection: (section: string) => void;
+  userRole?: UserRole;
+}
+
+// Static map to prevent Tailwind CSS from purging dynamically generated class names
+const colorMap = {
+  green: {
+    bg: "bg-green-100",
+    text: "text-green-600",
+  },
+  blue: {
+    bg: "bg-blue-100",
+    text: "text-blue-600",
+  },
+  purple: {
+    bg: "bg-purple-100",
+    text: "text-purple-600",
+  },
+  amber: {
+    bg: "bg-amber-100",
+    text: "text-amber-600",
+  },
+  indigo: {
+    bg: "bg-indigo-100",
+    text: "text-indigo-600",
+  },
+};
+
+export default function DashboardOverview({ userRole, setActiveSection }: DashboardOverviewProps) {
+  const capabilities = getUserCapabilities(userRole);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [dashboardStats, setDashboardStats] = useState<Partial<DashboardStats>>({});
+  const [isLoadingStats, setIsLoadingStats] = useState(true);
+
+  // API Hooks
+  const getArticlesApi = useGetArticlesManage();
+  const getBannersApi = useGetBannersManage();
+  const getAuditLogsApi = useGetAuditLogs();
+  const getUsersApi = useGetUsers();
+  const getCategoriesApi = useGetCategories();
+  const getOrdinancesApi = useGetOrdinances();
+
+  // Refactored and optimized data fetching logic
+  const fetchDashboardData = useCallback(async () => {
+    // Keep stats loading separate if only logs are refetched
+    if (currentPage === 1) {
+        setIsLoadingStats(true);
+    }
+
+    // Run common fetches in parallel
+    const [articlesResponse, bannersResponse, auditResponse] = await Promise.all([
+      // Only refetch stats on the first page load
+      currentPage === 1 ? getArticlesApi.execute({ status: 'published' }) : Promise.resolve(null),
+      currentPage === 1 ? getBannersApi.execute({ active: true }) : Promise.resolve(null),
+      getAuditLogsApi.execute({ limit: 3, page: currentPage }),
+    ]);
+
+    // Update stats only if they were fetched
+    if (articlesResponse && bannersResponse) {
+        setDashboardStats(prev => ({
+          ...prev,
+          total_articles: articlesResponse?.pagination?.total || 0,
+          active_banners: bannersResponse?.pagination?.total || 0,
+        }));
+    }
+    
+    if (auditResponse?.data) {
+      const logs = Array.isArray(auditResponse.data) ? (auditResponse.data as AuditLog[]) : [];
+      setAuditLogs(logs);
+      // Cap total pages at 3 as requested
+      setTotalPages(Math.min(auditResponse.pagination?.totalPages || 1, 3));
+    }
+
+    // Fetch role-specific data only on initial load
+    if (currentPage === 1) {
+      if (userRole === 'admin') {
+        const [usersResponse, categoriesResponse, ordinancesResponse] = await Promise.all([
+          getUsersApi.execute(),
+          getCategoriesApi.execute(),
+          getOrdinancesApi.execute({ status: 'active' }),
+        ]);
+        setDashboardStats(prev => ({
+          ...prev,
+          total_users: usersResponse?.pagination?.total || 0,
+          total_categories: categoriesResponse?.pagination?.total || 0,
+          total_ordinances: ordinancesResponse?.pagination?.total || 0,
+        }));
+      } else if (userRole === 'uploader') {
+        const ordinancesResponse = await getOrdinancesApi.execute();
+        setDashboardStats(prev => ({
+          ...prev,
+          total_ordinances: ordinancesResponse?.pagination?.total || 0,
+        }));
+      }
+      setIsLoadingStats(false);
+    }
+  }, [userRole, currentPage]);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  const fadeInUp = {
+    hidden: { opacity: 0, y: 20 },
+    visible: { opacity: 1, y: 0 },
+  };
+
+  // Simplified card generation logic
+  const getStatsCards = (): StatCardData[] => {
+    const cards: StatCardData[] = [];
+
+    if (userRole === 'admin' || userRole === 'uploader') {
+      cards.push({
+        icon: FileText,
+        title: userRole === 'admin' ? "Active Ordinances" : "My Ordinances",
+        value: dashboardStats.total_ordinances?.toString() || "0",
+        subtitle: userRole === 'admin' ? "Currently in effect" : "Your uploaded ordinances",
+        colorName: "green",
+        loading: isLoadingStats,
+      });
+    }
+
+    cards.push(
+      {
+        icon: Newspaper,
+        title: "Published Articles",
+        value: dashboardStats.total_articles?.toString() || "0",
+        subtitle: "Total articles",
+        colorName: "blue",
+        loading: isLoadingStats,
+      },
+      {
+        icon: ImageIcon,
+        title: "Active Banners",
+        value: dashboardStats.active_banners?.toString() || "0",
+        subtitle: "On homepage carousel",
+        colorName: "purple",
+        loading: isLoadingStats,
+      }
+    );
+
+    if (userRole === 'admin') {
+      cards.push(
+        {
+          icon: Users,
+          title: "Total Users",
+          value: dashboardStats.total_users?.toString() || "0",
+          subtitle: "System users",
+          colorName: "amber",
+          loading: isLoadingStats,
+        },
+        {
+          icon: FolderTree,
+          title: "Categories",
+          value: dashboardStats.total_categories?.toString() || "0",
+          subtitle: "Content categories",
+          colorName: "indigo",
+          loading: isLoadingStats,
+        }
+      );
+    }
+
+    return cards;
+  };
+
+  const getActionIcon = (actionType: string) => {
+    switch (actionType) {
+      case 'CREATE': return <Plus className="w-4 h-4 text-green-600" />;
+      case 'UPDATE': return <Edit className="w-4 h-4 text-blue-600" />;
+      case 'DELETE': return <Trash2 className="w-4 h-4 text-red-600" />;
+      case 'READ': return <Eye className="w-4 h-4 text-gray-600" />;
+      default: return <Activity className="w-4 h-4 text-gray-600" />;
+    }
+  };
+
+  const getActionColor = (actionType: string) => {
+    switch (actionType) {
+      case 'CREATE': return 'bg-green-100 text-green-800';
+      case 'UPDATE': return 'bg-blue-100 text-blue-800';
+      case 'DELETE': return 'bg-red-100 text-red-800';
+      default: return 'bg-gray-100 text-gray-800';
+    }
+  };
+
+  const formatTimestamp = (timestamp: string) => {
+    const date = new Date(timestamp);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    if (diffMins < 1) return 'Just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    const diffHours = Math.floor(diffMs / 3600000);
+    if (diffHours < 24) return `${diffHours}h ago`;
+    const diffDays = Math.floor(diffMs / 86400000);
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return date.toLocaleDateString();
+  };
+
+  const statsCards = getStatsCards();
+
+  return (
+    <div className="space-y-6">
+      <motion.div
+        variants={fadeInUp}
+        initial="hidden"
+        animate="visible"
+        className="bg-linear-to-r from-green-600 to-emerald-600 rounded-2xl p-6 shadow-lg text-white"
+      >
+        <h1 className="text-3xl font-bold mb-2">Welcome back! 👋</h1>
+        <p className="text-blue-100">
+          {userRole === 'admin' && "You have full access to all system features."}
+          {userRole === 'publisher' && "You can create, edit, and publish content."}
+          {userRole === 'uploader' && "You can create and manage your content submissions."}
+        </p>
+      </motion.div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-6">
+        {statsCards.map((card, index) => (
+          <motion.div
+            key={card.title}
+            variants={fadeInUp}
+            initial="hidden"
+            animate="visible"
+            transition={{ delay: index * 0.05 }}
+            className="bg-white rounded-xl p-6 shadow-sm border border-gray-200 hover:shadow-md hover:scale-[1.02] transition-all duration-200"
+          >
+            <div className="flex items-start justify-between mb-4">
+              <div className={`p-3 ${colorMap[card.colorName].bg} rounded-lg`}>
+                <card.icon className={`${colorMap[card.colorName].text} w-6 h-6`} />
+              </div>
+              <span className="text-3xl font-bold text-gray-900">
+                {card.loading ? '...' : card.value}
+              </span>
+            </div>
+            <h3 className="text-gray-900 font-semibold text-base mb-1">{card.title}</h3>
+            <p className="text-gray-500 text-sm">{card.subtitle}</p>
+            {card.trend && (
+              <div className="flex items-center gap-1 mt-3">
+                <TrendingUp className="w-3 h-3 text-green-600" />
+                <span className="text-xs text-green-600 font-medium">{card.trend}</span>
+              </div>
+            )}
+          </motion.div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <motion.div
+          variants={fadeInUp}
+          initial="hidden"
+          animate="visible"
+          transition={{ delay: 0.3 }}
+          className="lg:col-span-2 bg-white rounded-xl p-6 shadow-sm border border-gray-200 flex flex-col"
+        >
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+              <Activity className="text-green-600 w-5 h-5" />
+              Recent Activity
+            </h3>
+              <button onClick={() => {setActiveSection("activity-logs");}} className="text-sm text-green-600 hover:text-green-700 font-medium">View All</button>
+          </div>
+          {getAuditLogsApi.loading ? (
+            <div className="grow flex items-center justify-center py-8">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            </div>
+          ) : auditLogs.length === 0 ? (
+            <div className="grow text-center py-8 text-gray-500 flex flex-col items-center justify-center">
+              <Activity className="w-12 h-12 text-gray-300 mx-auto mb-2" />
+              <p>No recent activity</p>
+            </div>
+          ) : (
+            <div className="grow flex flex-col justify-between">
+              <div className="space-y-3">
+                {auditLogs.map((log, index) => (
+                  <div key={`${log.audit_id}-${index}`} className="flex items-start gap-3 p-3 hover:bg-gray-50 rounded-lg transition-colors">
+                    <div className="shrink-0 mt-1">{getActionIcon(log.action_type)}</div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${getActionColor(log.action_type)}`}>
+                          {log.action_type}
+                        </span>
+                        <span className="text-sm font-medium text-gray-900">{log.entity}</span>
+                      </div>
+                      <p className="text-sm text-gray-600">
+                        by <span className="font-medium">{log.user?.username || 'System'}</span>
+                        {log.entity_id && ` • ID: ${log.entity_id}`}
+                      </p>
+                      <p className="text-xs text-gray-400 mt-1">{formatTimestamp(log.timestamp)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              
+              {totalPages > 1 && (
+                 <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-200">
+                    <button
+                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                        disabled={currentPage === 1 || getAuditLogsApi.loading}
+                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                        Previous
+                    </button>
+                    <span className="text-sm text-gray-700">
+                        Page {currentPage} of {totalPages}
+                    </span>
+                    <button
+                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                        disabled={currentPage >= totalPages || getAuditLogsApi.loading}
+                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                        Next
+                    </button>
+                </div>
+              )}
+            </div>
+          )}
+        </motion.div>
+
+        <motion.div
+          variants={fadeInUp}
+          initial="hidden"
+          animate="visible"
+          transition={{ delay: 0.4 }}
+          className="bg-white rounded-xl p-6 shadow-sm border border-gray-200"
+        >
+          <h3 className="text-xl font-bold text-gray-900 mb-6">Quick Actions</h3>
+          <div className="space-y-3">
+            <RoleGate allowedRoles={['admin', 'uploader']} userRole={userRole}>
+              <button 
+              disabled={!capabilities.canCreate}  
+              onClick={() => {setActiveSection("ordinances");}}
+              className={`w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <Plus className="w-5 h-5" />
+                Add New Ordinance
+              </button>
+            </RoleGate>
+            <button 
+            disabled={!capabilities.canCreate}  
+            onClick={() => {setActiveSection("news");}}
+            className={`w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}>
+              <Newspaper className="w-5 h-5" />
+              {capabilities.canPublish ? 'Publish News Article' : 'Create News Draft'}
+            </button>
+            <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+              <button 
+              onClick={() => {setActiveSection("banners");}}
+              className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2">
+                <ImageIcon className="w-5 h-5" />
+                Add New Banner
+              </button>
+            </RoleGate>
+            <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+              <button 
+              onClick={() => {setActiveSection("categories");}}
+              className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2">
+                <FolderTree className="w-5 h-5" />
+                Manage Categories
+              </button>
+            </RoleGate>
+          </div>
+        </motion.div>
+      </div>
+    </div>
+  );
+}
