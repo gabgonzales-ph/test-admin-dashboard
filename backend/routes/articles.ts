@@ -1,4 +1,4 @@
-// backend/routes/articles.ts - Fixed with Media Joins
+// backend/routes/articles.ts
 import { Elysia, t } from 'elysia'
 import { supabase, authenticatedSupabase } from '@/backend/config/database'
 import { authMiddleware, requireAdminOrPublisher } from '@/backend/middleware/auth'
@@ -148,9 +148,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
   })
 
   // Protected routes - Require authentication
-  .use(authMiddleware)
-  .use(requireAdminOrPublisher())
-  .get('/manage', async ({ query}) => {
+    .get('/manage', async ({ query}) => {
     const page = parseInt(query.page as string) || 1
     const limit = parseInt(query.limit as string) || 100
     const search = query.search as string
@@ -232,6 +230,9 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
       total: count || 0
     })
   })
+  .use(authMiddleware)
+  .use(requireAdminOrPublisher())
+
 
   // Get single article by ID (any status) WITH MEDIA AND CATEGORY - for admin/publisher
   .get('/:id', async ({ params}) => {
@@ -268,7 +269,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
     })
   })
 
-  // Create new article - any authenticated user can create
+  // Create new article
   .post('/', async ({ body, user }) => {
     const validated = CreateArticleSchema.parse(body)
 
@@ -318,13 +319,13 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
       throw new Error('Failed to create article')
     }
 
+    // Fixed references to user.userId and data.article_id
     await auditHelpers.logUserAction(
       user.userId,
       'CREATE',
       'article',
       data.article_id,
       {
-        created_by: user.userId,
         title: validated.title,
         slug: validated.slug
       }
@@ -409,7 +410,6 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
       'article',
       articleId,
       {
-        updated_by: user.userId,
         changes: validated
       }
     )
@@ -557,7 +557,6 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
         'article',
         articleId,
         {
-            deleted_by: user.userId,
             title: existingArticle!.title,
             slug: existingArticle!.slug
         }

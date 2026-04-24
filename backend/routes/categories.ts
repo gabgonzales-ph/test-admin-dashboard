@@ -261,6 +261,7 @@ export const categoryRoutes = new Elysia({ prefix: '/categories' })
       }
     }
 
+    
     // Create category
     const { data, error } = await authenticatedSupabase
       .from('categories')
@@ -278,6 +279,11 @@ export const categoryRoutes = new Elysia({ prefix: '/categories' })
     if (error || !data) {
       throw new Error('Failed to create category')
     }
+
+    if (error || !data) {
+  console.log('Category insert error:', error)
+  throw new Error('Failed to create category')
+}
 
     // Log audit action
     await auditHelpers.logUserAction(

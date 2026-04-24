@@ -21,3 +21,4 @@ export * from "./transparency/ordinances";
 export * from "./transparency/resolutions";
 export * from "./transparency/reports";
 export * from "./transparency/datasets";
+export * from "./publications"

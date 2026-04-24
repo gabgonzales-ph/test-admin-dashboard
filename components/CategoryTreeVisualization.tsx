@@ -30,7 +30,7 @@ import {
   useDeleteCategory,
   useGetCategoryTree,
   useUpdateCategory,
-} from "@/hooks/useApi";
+} from "@/hooks";
 
 // --- TYPES ---
 interface Category {

@@ -11,13 +11,16 @@ import {
   Image as LucideImage,
   LogOut,
   UserCog,
-  Shield, // Add shield as fallback icon
+  Shield,
   FolderTree,
-  Activity
+  Activity,
+  Briefcase
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import { UserRole } from '@/context/AuthContext';
+
+import { Bot } from 'lucide-react';
 
 interface SidebarProps {
   activeSection: string;
@@ -32,7 +35,7 @@ interface NavigationItem {
   id: string;
   name: string;
   icon: LucideIcon;
-  roles?: UserRole[]; // If undefined, all roles can access
+  roles?: UserRole[];
 }
 
 export default function Sidebar({
@@ -46,24 +49,25 @@ export default function Sidebar({
   const [imageError, setImageError] = React.useState(false);
 
   const navigationItems: NavigationItem[] = [
-    { id: 'dashboard', name: 'Dashboard', icon: Home },
-    { id: 'ordinances', name: 'Ordinances', icon: FileText, roles: ['admin', 'uploader'] },
-    { id: 'news', name: 'News', icon: Newspaper, roles: ['admin', 'publisher'] },
-    { id: 'banners', name: 'Banners', icon: LucideImage, roles: ['admin', 'publisher'] },
-    { id: 'categories', name: 'Categories', icon: FolderTree, roles: ['admin', 'publisher'] },
-    { id: 'activity-logs', name: 'Activity Logs', icon: Activity },
-    { id: 'users', name: 'User Management', icon: UserCog, roles: ['admin'] }
+    { id: 'dashboard',     name: 'Dashboard',        icon: Home },
+    { id: 'ordinances',    name: 'Ordinances',        icon: FileText,      roles: ['admin', 'uploader'] },
+    { id: 'news',          name: 'News',              icon: Newspaper,     roles: ['admin', 'publisher'] },
+    { id: 'publications',  name: 'Publications',      icon: Briefcase,     roles: ['admin', 'publisher'] },
+    { id: 'banners',       name: 'Banners',           icon: LucideImage,   roles: ['admin', 'publisher'] },
+    { id: 'chatbot', name: 'Chatbot', icon: Bot, roles: ['admin', 'publisher'] },
+    { id: 'categories',    name: 'Categories',        icon: FolderTree,    roles: ['admin', 'publisher'] },
+    { id: 'activity-logs', name: 'Activity Logs',     icon: Activity },
+    { id: 'users',         name: 'User Management',   icon: UserCog,       roles: ['admin'] },
   ];
 
   const slideInLeft = {
-    hidden: { opacity: 0, x: -50 },
+    hidden:  { opacity: 0, x: -50 },
     visible: { opacity: 1, x: 0 }
   };
 
-  // Filter navigation items based on user role
   const filteredNavigation = navigationItems.filter(item => {
-    if (!item.roles) return true; // No role restriction
-    if (!userRole) return false; // No user role, hide restricted items
+    if (!item.roles) return true;
+    if (!userRole) return false;
     return item.roles.includes(userRole);
   });
 
@@ -85,10 +89,9 @@ export default function Sidebar({
         rounded-2xl
       `}
     >
-      {/* Header - Fixed at top */}
+      {/* Header */}
       <div className="flex items-center justify-between p-6 pb-4 shrink-0 border-b border-emerald-100/50">
         <div className="flex items-center space-x-3">
-          {/* Logo with error handling */}
           {!imageError ? (
             <Image
               src="/seal.png"
@@ -108,7 +111,6 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* Mobile close button */}
         <button
           onClick={() => setSidebarOpen(false)}
           className="lg:hidden text-gray-500 hover:text-gray-700 transition-colors"
@@ -117,7 +119,7 @@ export default function Sidebar({
         </button>
       </div>
 
-      {/* Navigation - Scrollable */}
+      {/* Navigation */}
       <nav className="flex-1 overflow-y-auto p-4 space-y-2">
         {filteredNavigation.map((item) => {
           const Icon = item.icon;
@@ -145,7 +147,7 @@ export default function Sidebar({
         })}
       </nav>
 
-      {/* Logout Button - Fixed at bottom */}
+      {/* Logout */}
       <div className="p-4 pt-0 shrink-0 border-t border-emerald-100/50">
         <button
           onClick={onLogout}

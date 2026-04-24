@@ -11,10 +11,13 @@ import Navbar from "@/components/Navbar";
 import DashboardOverview from "@/components/DashboardOverview";
 import OrdinancesSection from "@/components/OrdinancesSection";
 import NewsSection from "@/components/NewsSection";
+import PublicationsSection from "@/components/PublicationsSection";
 import BannersSection from "@/components/BannerSection";
 import UsersSection from "@/components/UsersSection";
 import CategoriesSection from "@/components/CategoriesSection";
 import ActivityLogsSection from "@/components/ActivityLogsSection";
+
+import ChatbotSection from "@/components/ChatbotSection";
 
 export default function App() {
   const { user, isLoading, logout, isAuthenticated } = useAuth();
@@ -22,7 +25,6 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<string>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Redirect to login if not authenticated
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.push('/login');
@@ -31,7 +33,6 @@ export default function App() {
 
   const handleLogout = async () => {
     await logout();
-    // Logout function now handles redirect
   };
 
   const fadeInUp = {
@@ -42,13 +43,13 @@ export default function App() {
   const renderContent = () => {
     switch (activeSection) {
       case "dashboard":
-        return <DashboardOverview 
-        setActiveSection={setActiveSection}
-        userRole={user?.role} />;
+        return <DashboardOverview setActiveSection={setActiveSection} userRole={user?.role} />;
       case "ordinances":
         return <OrdinancesSection userRole={user?.role} />;
       case "news":
         return <NewsSection userRole={user?.role} />;
+      case "publications":
+        return <PublicationsSection userRole={user?.role} />;
       case "banners":
         return <BannersSection userRole={user?.role} />;
       case "categories":
@@ -57,14 +58,13 @@ export default function App() {
         return <UsersSection />;
       case "activity-logs":
         return <ActivityLogsSection userRole={user?.role} />;
+        case "chatbot":
+  return <ChatbotSection userRole={user?.role} />;
       default:
-        return <DashboardOverview 
-        setActiveSection={setActiveSection}
-        userRole={user?.role} />;
+        return <DashboardOverview setActiveSection={setActiveSection} userRole={user?.role} />;
     }
   };
 
-  // Loading state
   if (isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-emerald-50 flex items-center justify-center">
@@ -76,12 +76,10 @@ export default function App() {
     );
   }
 
-  // If not authenticated, show nothing (redirect will happen)
   if (!isAuthenticated) {
     return null;
   }
 
-  // Authenticated - show dashboard with fixed layout
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-emerald-50">
       {/* Fixed Sidebar - Desktop */}
@@ -121,10 +119,10 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Main Content Area with left margin for desktop sidebar */}
+      {/* Main Content Area */}
       <div className="lg:ml-80">
         <div className="min-h-screen">
-          {/* Navbar - Sticky at top */}
+          {/* Navbar */}
           <div className="sticky top-0 z-30 bg-gradient-to-br from-gray-50 via-white to-emerald-50">
             <div className="p-4">
               <Navbar

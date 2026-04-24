@@ -10,7 +10,6 @@ import {
   ChevronRight,
   ChevronDown,
   X,
-  Save,
   Folder,
   FolderOpen,
   AlertCircle,
@@ -24,10 +23,9 @@ import {
   useDeleteCategory,
   useGetCategoryTree,
   useUpdateCategory,
-} from "@/hooks/useApi";
+} from "@/hooks";
 import dynamic from "next/dynamic";
 
-// Dynamically import the tree visualization to avoid SSR issues
 const CategoryTreeVisualization = dynamic(
   () => import("@/components/CategoryTreeVisualization"),
   { ssr: false }
@@ -71,6 +69,15 @@ const fadeInUp = {
   visible: { opacity: 1, y: 0 },
 };
 
+const listContainer = {
+  hidden: {},
+  visible: {
+    transition: {
+      staggerChildren: 0.05,
+    },
+  },
+};
+
 // --- COMPONENT ---
 export default function CategoriesSection({ userRole }: CategoriesSectionProps) {
   const [viewMode, setViewMode] = useState<'list' | 'tree'>('list');
@@ -89,7 +96,6 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
     parent_category_id: null,
   });
 
-  // API hooks
   const getCategoriesTreeApi = useGetCategoryTree();
   const createCategoryApi = useCreateCategory();
   const updateCategoryApi = useUpdateCategory();
@@ -187,13 +193,11 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
     }, [] as Array<{ category: Category; level: number }>);
   };
 
-  // FIXED: Simplified rendering without AnimatePresence for children to ensure they always show
-  const renderCategoryTree = (categories: Category[], level = 0): React.ReactNode => {
-    return categories.map((category, index) => (
+  const renderCategoryTree = (cats: Category[], level = 0): React.ReactNode => {
+    return cats.map((category) => (
       <div key={category.category_id} className="w-full">
         <motion.div
           variants={fadeInUp}
-          transition={{ delay: index * 0.05 }}
           style={{ marginLeft: level > 0 ? `${level * 1.5}rem` : '0rem' }}
           className="bg-white border border-emerald-200/50 rounded-xl hover:shadow-md hover:border-emerald-300 transition-all duration-200 flex flex-row items-center space-x-4 p-4 mb-3"
         >
@@ -221,7 +225,7 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
             )}
           </div>
 
-          {/* Category Info - FIXED: Strong contrast colors */}
+          {/* Category Info */}
           <div className="flex-1 min-w-0">
             <h3 className="font-semibold text-gray-900 text-base">{category.name}</h3>
             <p className="text-sm text-gray-600 mt-0.5">{category.description || 'No description'}</p>
@@ -253,11 +257,16 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
           </div>
         </motion.div>
 
-        {/* Render children - FIXED: Always render when expanded, no AnimatePresence */}
+        {/* Children */}
         {expandedCategories.has(category.category_id) && category.children?.length! > 0 && (
-          <div className="w-full">
+          <motion.div
+            className="w-full"
+            initial="hidden"
+            animate="visible"
+            variants={listContainer}
+          >
             {renderCategoryTree(category.children!, level + 1)}
-          </div>
+          </motion.div>
         )}
       </div>
     ));
@@ -268,6 +277,8 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
       {/* Header */}
       <motion.div
         variants={fadeInUp}
+        initial="hidden"
+        animate="visible"
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -290,7 +301,8 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
       {/* Controls */}
       <motion.div
         variants={fadeInUp}
-        transition={{ delay: 0.1 }}
+        initial="hidden"
+        animate="visible"
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-4 shadow-lg"
       >
         <div className="flex items-center space-x-4">
@@ -318,7 +330,8 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
       {/* Content */}
       <motion.div
         variants={fadeInUp}
-        transition={{ delay: 0.2 }}
+        initial="hidden"
+        animate="visible"
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
       >
         {getCategoriesTreeApi.loading ? (
@@ -350,7 +363,15 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
         ) : viewMode === 'tree' ? (
           <CategoryTreeVisualization />
         ) : (
-          <div className="w-full">{renderCategoryTree(categories)}</div>
+          // FIX: Wrap root list in motion.div with initial/animate to propagate variants
+          <motion.div
+            className="w-full"
+            initial="hidden"
+            animate="visible"
+            variants={listContainer}
+          >
+            {renderCategoryTree(categories)}
+          </motion.div>
         )}
       </motion.div>
 
@@ -434,7 +455,7 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
                     <p className="text-sm text-red-600">{createCategoryApi.error || updateCategoryApi.error}</p>
                   </div>
                 )}
-                
+
                 <div className="flex space-x-3 pt-4">
                   <button
                     type="button"
@@ -463,7 +484,7 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
           </motion.div>
         )}
       </AnimatePresence>
-      
+
       {/* Delete Confirmation Modal */}
       <AnimatePresence>
         {isDeleteModalOpen && categoryToDelete && (
@@ -485,7 +506,7 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
                 </div>
                 <h3 className="text-xl font-bold text-gray-800">Confirm Deletion</h3>
                 <p className="text-gray-600 mt-2 mb-4">
-                  Are you sure you want to delete the category &quot;{categoryToDelete.name}&quot;? 
+                  Are you sure you want to delete the category &quot;{categoryToDelete.name}&quot;?
                   {categoryToDelete.children?.length ? (
                     <span className="block font-semibold text-red-500 mt-2">This will also affect its {categoryToDelete.children.length} children.</span>
                   ) : ' This action cannot be undone.'}
@@ -496,7 +517,7 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
                     <p className="text-sm text-red-600">{deleteCategoryApi.error}</p>
                   </div>
                 )}
-                
+
                 <div className="flex space-x-3 w-full">
                   <button
                     onClick={() => setIsDeleteModalOpen(false)}

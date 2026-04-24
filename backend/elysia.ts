@@ -12,14 +12,22 @@ import { documentRoutes } from '@/backend/routes/documents'
 import { ordinanceRoutes } from '@/backend/routes/ordinances'
 import { notificationRoutes } from '@/backend/routes/notifications'
 import { auditLogRoutes } from './routes/auditLogs'
+import { publicationRoutes } from '@/backend/routes/publications'
 import { errorHandler } from './middleware/error'
 import { auditMiddleware } from './middleware/audit'
+import { authenticatedSupabase } from '@/backend/config/database'
 
 const isDev = process.env.NODE_ENV === 'development'
 
 export const app = new Elysia()
+  // 1. Global Middleware & Error Handling
+  .use(errorHandler) // Moved to top-level to catch everything
   .use(cors({
-    origin: process.env.NEXT_PUBLIC_FRONTEND_URL|| 'http://localhost:3000',
+    origin: [
+      'http://localhost:3000',
+      'http://localhost:3001',
+      process.env.FRONTEND_URL || 'http://localhost:3000',
+    ],
     credentials: true
   }))
   .use(jwt({
@@ -27,7 +35,8 @@ export const app = new Elysia()
     secret: process.env.JWT_SECRET || 'super-secret-jwt-key'
   }))
   .onError(({ code, error, set, path }) => {
-    console.error('Global error:', { code, path, error })
+    // Fallback/Diagnostic global log
+    console.error('Global error caught in elysia.ts:', { code, path, error })
     switch (code) {
       case 'NOT_FOUND':
         set.status = 404
@@ -55,7 +64,8 @@ export const app = new Elysia()
         }
     }
   })
-  // Everything under /api
+  
+  // 2. API Routes Group
   .group('/api', (api) => {
     if (isDev) {
       api.use(swagger({
@@ -80,10 +90,25 @@ export const app = new Elysia()
       }))
     }
 
+api.get('/test-audit', async () => {
+  const { data, error, status } = await authenticatedSupabase
+    .from('audit_log')
+    .insert({
+      user_id:     1,
+      action:      'TEST',      // ← correct column
+      entity_type: 'test',      // ← correct column
+      entity_id:   null,
+      changes:     { test: true }, // ← correct column
+      created_at:  new Date().toISOString() // ← correct column
+    })
+    .select()
+
+  console.log('[TEST] Insert result:', { data, error, status })
+  return { data, error, status }
+})
+
     return api
-      .use(errorHandler)
-      .use(auditMiddleware)
-      // Public endpoints
+      .use(auditMiddleware) // errorHandler removed from here
       .get('/', () => ({
         message: 'SPC Website API',
         version: '1.0.0',
@@ -99,7 +124,6 @@ export const app = new Elysia()
         version: '1.0.0',
         environment: process.env.NODE_ENV || 'development'
       }))
-      // Feature routes
       .use(userRoutes)
       .use(categoryRoutes)
       .use(articleRoutes)
@@ -107,10 +131,10 @@ export const app = new Elysia()
       .use(mediaRoutes)
       .use(bannerRoutes)
       .use(ordinanceRoutes)
+      .use(publicationRoutes)
       .use(notificationRoutes)
       .use(auditLogRoutes)
   })
-  // Static assets
   .use(staticPlugin({
     assets: 'public',
     prefix: '/'

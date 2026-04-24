@@ -21,7 +21,7 @@ import {
   useUpdateUser,
   useDeleteUser,
   useResetUserPassword,
-} from '@/hooks/useApi';
+} from '@/hooks';
 import { usePermissions } from '@/context/AuthContext';
 
 type UserRole = 'admin' | 'publisher' | 'uploader';
@@ -75,7 +75,6 @@ export default function UsersSection() {
     is_active: true,
   });
 
-  // ✅ FIX: Destructure the hook to get stable function references and state.
   const { 
     data: usersData, 
     loading: usersLoading, 
@@ -88,7 +87,6 @@ export default function UsersSection() {
   const deleteUserApi = useDeleteUser();
   const resetPasswordApi = useResetUserPassword();
 
-  // ✅ FIX: Depend on the stable `executeGetUsers` function instead of the entire hook object.
   const loadUsers = useCallback(async () => {
     const params: GetUsersParams = { page: 1, limit: 100 };
     
@@ -221,7 +219,6 @@ export default function UsersSection() {
     );
   }
 
-  // ✅ FIX: Use the new destructured state variable `usersData`.
   const users: User[] = Array.isArray(usersData) ? usersData : [];
   
   return (
@@ -229,6 +226,8 @@ export default function UsersSection() {
       {/* Header Section */}
       <motion.div
         variants={fadeInUp}
+        initial="hidden"
+        animate="visible"
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -251,6 +250,8 @@ export default function UsersSection() {
       {/* Search and Filters */}
       <motion.div
         variants={fadeInUp}
+        initial="hidden"
+        animate="visible"
         transition={{ delay: 0.1 }}
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-4 shadow-lg"
       >
@@ -293,10 +294,11 @@ export default function UsersSection() {
       {/* Users Table */}
       <motion.div
         variants={fadeInUp}
+        initial="hidden"
+        animate="visible"
         transition={{ delay: 0.2 }}
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
       >
-        {/* ✅ FIX: Use the new `usersLoading` and `usersError` variables. */}
         {usersLoading ? (
           <div className="text-center py-12">
             <p className="text-gray-500">Loading users...</p>
@@ -328,6 +330,8 @@ export default function UsersSection() {
                   <motion.tr
                     key={user.user_id}
                     variants={fadeInUp}
+                    initial="hidden"
+                    animate="visible"
                     transition={{ delay: index * 0.05 }}
                     className="border-b border-gray-100 hover:bg-emerald-50/30 transition-colors"
                   >

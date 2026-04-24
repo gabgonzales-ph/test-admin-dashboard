@@ -15,10 +15,11 @@ import {
   Trash2,
   Plus,
   FolderTree,
+  Upload,
 } from "lucide-react";
 import { UserRole } from "@/context/AuthContext";
 import { RoleGate, getUserCapabilities} from "@/components/RoleBasedAccess";
-import { useGetArticlesManage, useGetBannersManage, useGetAuditLogs, useGetUsers, useGetCategories, useGetOrdinances } from "@/hooks/useApi";
+import { useGetArticlesManage, useGetBannersManage, useGetAuditLogs, useGetUsers, useGetCategories, useGetOrdinances } from "@/hooks";
 
 // --- TYPES ---
 type StatCardData = {
@@ -32,13 +33,14 @@ type StatCardData = {
 };
 
 interface AuditLog {
-  audit_id: number;
+  log_id: number;
   user_id: number;
-  action_type: string;
-  entity: string;
+  action: string;
+  entity_type: string;
   entity_id: number | null;
-  details: Record<string, unknown> | null;
-  timestamp: string;
+  changes: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
   user?: {
     username: string;
   };
@@ -60,26 +62,11 @@ interface DashboardOverviewProps {
 
 // Static map to prevent Tailwind CSS from purging dynamically generated class names
 const colorMap = {
-  green: {
-    bg: "bg-green-100",
-    text: "text-green-600",
-  },
-  blue: {
-    bg: "bg-blue-100",
-    text: "text-blue-600",
-  },
-  purple: {
-    bg: "bg-purple-100",
-    text: "text-purple-600",
-  },
-  amber: {
-    bg: "bg-amber-100",
-    text: "text-amber-600",
-  },
-  indigo: {
-    bg: "bg-indigo-100",
-    text: "text-indigo-600",
-  },
+  green:  { bg: "bg-green-100",  text: "text-green-600"  },
+  blue:   { bg: "bg-blue-100",   text: "text-blue-600"   },
+  purple: { bg: "bg-purple-100", text: "text-purple-600" },
+  amber:  { bg: "bg-amber-100",  text: "text-amber-600"  },
+  indigo: { bg: "bg-indigo-100", text: "text-indigo-600" },
 };
 
 export default function DashboardOverview({ userRole, setActiveSection }: DashboardOverviewProps) {
@@ -91,45 +78,36 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
   const [isLoadingStats, setIsLoadingStats] = useState(true);
 
   // API Hooks
-  const getArticlesApi = useGetArticlesManage();
-  const getBannersApi = useGetBannersManage();
-  const getAuditLogsApi = useGetAuditLogs();
-  const getUsersApi = useGetUsers();
+  const getArticlesApi   = useGetArticlesManage();
+  const getBannersApi    = useGetBannersManage();
+  const getAuditLogsApi  = useGetAuditLogs();
+  const getUsersApi      = useGetUsers();
   const getCategoriesApi = useGetCategories();
   const getOrdinancesApi = useGetOrdinances();
 
-  // Refactored and optimized data fetching logic
   const fetchDashboardData = useCallback(async () => {
-    // Keep stats loading separate if only logs are refetched
-    if (currentPage === 1) {
-        setIsLoadingStats(true);
-    }
+    if (currentPage === 1) setIsLoadingStats(true);
 
-    // Run common fetches in parallel
     const [articlesResponse, bannersResponse, auditResponse] = await Promise.all([
-      // Only refetch stats on the first page load
       currentPage === 1 ? getArticlesApi.execute({ status: 'published' }) : Promise.resolve(null),
-      currentPage === 1 ? getBannersApi.execute({ active: true }) : Promise.resolve(null),
+      currentPage === 1 ? getBannersApi.execute({ active: true })         : Promise.resolve(null),
       getAuditLogsApi.execute({ limit: 3, page: currentPage }),
     ]);
 
-    // Update stats only if they were fetched
     if (articlesResponse && bannersResponse) {
-        setDashboardStats(prev => ({
-          ...prev,
-          total_articles: articlesResponse?.pagination?.total || 0,
-          active_banners: bannersResponse?.pagination?.total || 0,
-        }));
+      setDashboardStats(prev => ({
+        ...prev,
+        total_articles: articlesResponse?.pagination?.total || 0,
+        active_banners: bannersResponse?.pagination?.total || 0,
+      }));
     }
-    
+
     if (auditResponse?.data) {
       const logs = Array.isArray(auditResponse.data) ? (auditResponse.data as AuditLog[]) : [];
       setAuditLogs(logs);
-      // Cap total pages at 3 as requested
       setTotalPages(Math.min(auditResponse.pagination?.totalPages || 1, 3));
     }
 
-    // Fetch role-specific data only on initial load
     if (currentPage === 1) {
       if (userRole === 'admin') {
         const [usersResponse, categoriesResponse, ordinancesResponse] = await Promise.all([
@@ -139,9 +117,9 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
         ]);
         setDashboardStats(prev => ({
           ...prev,
-          total_users: usersResponse?.pagination?.total || 0,
-          total_categories: categoriesResponse?.pagination?.total || 0,
-          total_ordinances: ordinancesResponse?.pagination?.total || 0,
+          total_users:       usersResponse?.pagination?.total      || 0,
+          total_categories:  categoriesResponse?.pagination?.total  || 0,
+          total_ordinances:  ordinancesResponse?.pagination?.total  || 0,
         }));
       } else if (userRole === 'uploader') {
         const ordinancesResponse = await getOrdinancesApi.execute();
@@ -159,61 +137,60 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
   }, [fetchDashboardData]);
 
   const fadeInUp = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { opacity: 1, y: 0 },
+    hidden:  { opacity: 0, y: 20 },
+    visible: { opacity: 1, y: 0  },
   };
 
-  // Simplified card generation logic
   const getStatsCards = (): StatCardData[] => {
     const cards: StatCardData[] = [];
 
     if (userRole === 'admin' || userRole === 'uploader') {
       cards.push({
-        icon: FileText,
-        title: userRole === 'admin' ? "Active Ordinances" : "My Ordinances",
-        value: dashboardStats.total_ordinances?.toString() || "0",
-        subtitle: userRole === 'admin' ? "Currently in effect" : "Your uploaded ordinances",
+        icon:      FileText,
+        title:     userRole === 'admin' ? "Active Ordinances" : "My Ordinances",
+        value:     dashboardStats.total_ordinances?.toString() || "0",
+        subtitle:  userRole === 'admin' ? "Currently in effect" : "Your uploaded ordinances",
         colorName: "green",
-        loading: isLoadingStats,
+        loading:   isLoadingStats,
       });
     }
 
     cards.push(
       {
-        icon: Newspaper,
-        title: "Published Articles",
-        value: dashboardStats.total_articles?.toString() || "0",
-        subtitle: "Total articles",
+        icon:      Newspaper,
+        title:     "Published Articles",
+        value:     dashboardStats.total_articles?.toString() || "0",
+        subtitle:  "Total articles",
         colorName: "blue",
-        loading: isLoadingStats,
+        loading:   isLoadingStats,
       },
       {
-        icon: ImageIcon,
-        title: "Active Banners",
-        value: dashboardStats.active_banners?.toString() || "0",
-        subtitle: "On homepage carousel",
+        icon:      ImageIcon,
+        title:     "Active Banners",
+        value:     dashboardStats.active_banners?.toString() || "0",
+        subtitle:  "On homepage carousel",
         colorName: "purple",
-        loading: isLoadingStats,
+        loading:   isLoadingStats,
       }
     );
 
     if (userRole === 'admin') {
       cards.push(
         {
-          icon: Users,
-          title: "Total Users",
-          value: dashboardStats.total_users?.toString() || "0",
-          subtitle: "System users",
+          icon:      Users,
+          title:     "Total Users",
+          value:     dashboardStats.total_users?.toString() || "0",
+          subtitle:  "System users",
           colorName: "amber",
-          loading: isLoadingStats,
+          loading:   isLoadingStats,
         },
         {
-          icon: FolderTree,
-          title: "Categories",
-          value: dashboardStats.total_categories?.toString() || "0",
-          subtitle: "Content categories",
+          icon:      FolderTree,
+          title:     "Categories",
+          value:     dashboardStats.total_categories?.toString() || "0",
+          subtitle:  "Content categories",
           colorName: "indigo",
-          loading: isLoadingStats,
+          loading:   isLoadingStats,
         }
       );
     }
@@ -221,38 +198,60 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
     return cards;
   };
 
-  const getActionIcon = (actionType: string) => {
-    switch (actionType) {
-      case 'CREATE': return <Plus className="w-4 h-4 text-green-600" />;
-      case 'UPDATE': return <Edit className="w-4 h-4 text-blue-600" />;
-      case 'DELETE': return <Trash2 className="w-4 h-4 text-red-600" />;
-      case 'READ': return <Eye className="w-4 h-4 text-gray-600" />;
-      default: return <Activity className="w-4 h-4 text-gray-600" />;
+  const getActionIcon = (action: string) => {
+    switch (action) {
+      case 'CREATE':        return <Plus     className="w-4 h-4 text-green-600"  />;
+      case 'UPDATE':        return <Edit     className="w-4 h-4 text-blue-600"   />;
+      case 'DELETE':        return <Trash2   className="w-4 h-4 text-red-600"    />;
+      case 'READ':          return <Eye      className="w-4 h-4 text-gray-600"   />;
+      case 'FILE_UPLOAD':   return <Upload   className="w-4 h-4 text-amber-600"  />;
+      case 'LOGIN_SUCCESS': return <Activity className="w-4 h-4 text-indigo-600" />;
+      default:              return <Activity className="w-4 h-4 text-gray-600"   />;
     }
   };
 
-  const getActionColor = (actionType: string) => {
-    switch (actionType) {
-      case 'CREATE': return 'bg-green-100 text-green-800';
-      case 'UPDATE': return 'bg-blue-100 text-blue-800';
-      case 'DELETE': return 'bg-red-100 text-red-800';
-      default: return 'bg-gray-100 text-gray-800';
+  const getActionColor = (action: string) => {
+    switch (action) {
+      case 'CREATE':        return 'bg-green-100 text-green-800';
+      case 'UPDATE':        return 'bg-blue-100 text-blue-800';
+      case 'DELETE':        return 'bg-red-100 text-red-800';
+      case 'READ':          return 'bg-gray-100 text-gray-800';
+      case 'FILE_UPLOAD':   return 'bg-amber-100 text-amber-800';
+      case 'LOGIN_SUCCESS': return 'bg-indigo-100 text-indigo-800';
+      default:              return 'bg-gray-100 text-gray-800';
     }
   };
 
   const formatTimestamp = (timestamp: string) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
+    // Normalize to UTC if no timezone info present
+    const normalized =
+      timestamp.endsWith('Z') || timestamp.includes('+')
+        ? timestamp
+        : timestamp + 'Z';
+
+    const date    = new Date(normalized);
+    const now     = new Date();
+    const diffMs  = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
-    if (diffMins < 1) return 'Just now';
+
+    if (diffMins < 1)  return 'Just now';
     if (diffMins < 60) return `${diffMins}m ago`;
+
     const diffHours = Math.floor(diffMs / 3600000);
     if (diffHours < 24) return `${diffHours}h ago`;
+
     const diffDays = Math.floor(diffMs / 86400000);
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString();
+    if (diffDays < 7)  return `${diffDays}d ago`;
+
+    return date.toLocaleDateString('en-US', {
+      month: 'numeric',
+      day:   'numeric',
+      year:  'numeric',
+    });
   };
+
+  const formatEntityType = (entityType: string) =>
+    entityType?.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || '';
 
   const statsCards = getStatsCards();
 
@@ -266,8 +265,8 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
       >
         <h1 className="text-3xl font-bold mb-2">Welcome back! 👋</h1>
         <p className="text-blue-100">
-          {userRole === 'admin' && "You have full access to all system features."}
-          {userRole === 'publisher' && "You can create, edit, and publish content."}
+          {userRole === 'admin'    && "You have full access to all system features."}
+          {userRole === 'publisher'&& "You can create, edit, and publish content."}
           {userRole === 'uploader' && "You can create and manage your content submissions."}
         </p>
       </motion.div>
@@ -315,11 +314,17 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
               <Activity className="text-green-600 w-5 h-5" />
               Recent Activity
             </h3>
-              <button onClick={() => {setActiveSection("activity-logs");}} className="text-sm text-green-600 hover:text-green-700 font-medium">View All</button>
+            <button
+              onClick={() => setActiveSection("activity-logs")}
+              className="text-sm text-green-600 hover:text-green-700 font-medium"
+            >
+              View All
+            </button>
           </div>
+
           {getAuditLogsApi.loading ? (
             <div className="grow flex items-center justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-600" />
             </div>
           ) : auditLogs.length === 0 ? (
             <div className="grow text-center py-8 text-gray-500 flex flex-col items-center justify-center">
@@ -330,44 +335,49 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
             <div className="grow flex flex-col justify-between">
               <div className="space-y-3">
                 {auditLogs.map((log, index) => (
-                  <div key={`${log.audit_id}-${index}`} className="flex items-start gap-3 p-3 hover:bg-gray-50 rounded-lg transition-colors">
-                    <div className="shrink-0 mt-1">{getActionIcon(log.action_type)}</div>
+                  <div
+                    key={`${log.log_id}-${index}`}
+                    className="flex items-start gap-3 p-3 hover:bg-gray-50 rounded-lg transition-colors"
+                  >
+                    <div className="shrink-0 mt-1">{getActionIcon(log.action)}</div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${getActionColor(log.action_type)}`}>
-                          {log.action_type}
+                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${getActionColor(log.action)}`}>
+                          {log.action}
                         </span>
-                        <span className="text-sm font-medium text-gray-900">{log.entity}</span>
+                        <span className="text-sm font-medium text-gray-900">
+                          {formatEntityType(log.entity_type)}
+                        </span>
                       </div>
                       <p className="text-sm text-gray-600">
                         by <span className="font-medium">{log.user?.username || 'System'}</span>
                         {log.entity_id && ` • ID: ${log.entity_id}`}
                       </p>
-                      <p className="text-xs text-gray-400 mt-1">{formatTimestamp(log.timestamp)}</p>
+                      <p className="text-xs text-gray-400 mt-1">{formatTimestamp(log.created_at)}</p>
                     </div>
                   </div>
                 ))}
               </div>
-              
+
               {totalPages > 1 && (
-                 <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-200">
-                    <button
-                        onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                        disabled={currentPage === 1 || getAuditLogsApi.loading}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    >
-                        Previous
-                    </button>
-                    <span className="text-sm text-gray-700">
-                        Page {currentPage} of {totalPages}
-                    </span>
-                    <button
-                        onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                        disabled={currentPage >= totalPages || getAuditLogsApi.loading}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    >
-                        Next
-                    </button>
+                <div className="flex items-center justify-between mt-4 pt-4 border-t border-gray-200">
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={currentPage === 1 || getAuditLogsApi.loading}
+                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-sm text-gray-700">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                    disabled={currentPage >= totalPages || getAuditLogsApi.loading}
+                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Next
+                  </button>
                 </div>
               )}
             </div>
@@ -384,33 +394,40 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
           <h3 className="text-xl font-bold text-gray-900 mb-6">Quick Actions</h3>
           <div className="space-y-3">
             <RoleGate allowedRoles={['admin', 'uploader']} userRole={userRole}>
-              <button 
-              disabled={!capabilities.canCreate}  
-              onClick={() => {setActiveSection("ordinances");}}
-              className={`w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}>
+              <button
+                disabled={!capabilities.canCreate}
+                onClick={() => setActiveSection("ordinances")}
+                className={`w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}
+              >
                 <Plus className="w-5 h-5" />
                 Add New Ordinance
               </button>
             </RoleGate>
-            <button 
-            disabled={!capabilities.canCreate}  
-            onClick={() => {setActiveSection("news");}}
-            className={`w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}>
+
+            <button
+              disabled={!capabilities.canCreate}
+              onClick={() => setActiveSection("news")}
+              className={`w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}
+            >
               <Newspaper className="w-5 h-5" />
               {capabilities.canPublish ? 'Publish News Article' : 'Create News Draft'}
             </button>
+
             <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
-              <button 
-              onClick={() => {setActiveSection("banners");}}
-              className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2">
+              <button
+                onClick={() => setActiveSection("banners")}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
                 <ImageIcon className="w-5 h-5" />
                 Add New Banner
               </button>
             </RoleGate>
+
             <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
-              <button 
-              onClick={() => {setActiveSection("categories");}}
-              className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2">
+              <button
+                onClick={() => setActiveSection("categories")}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
                 <FolderTree className="w-5 h-5" />
                 Manage Categories
               </button>
