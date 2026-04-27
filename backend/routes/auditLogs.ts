@@ -31,6 +31,9 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
   .use(authMiddleware)
 
   .get('/', async ({ query, user }) => {
+    // Null guard to prevent role access error
+    if (!user) throw new Error('Unauthorized')
+
     const page       = parseInt(query.page        as string) || 1
     const limit      = parseInt(query.limit       as string) || 50
     const userId     = query.user_id    ? parseInt(query.user_id    as string) : undefined
@@ -102,6 +105,9 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
   })
 
   .get('/user/:userId', async ({ params, query, user }) => {
+    // Null guard to prevent role access error
+    if (!user) throw new Error('Unauthorized')
+
     const targetUserId = parseInt(params.userId)
     const page       = parseInt(query.page   as string) || 1
     const limit      = parseInt(query.limit  as string) || 50
@@ -331,6 +337,9 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
 
   // /:id — LAST
   .get('/:id', async ({ params, user }) => {
+    // Null guard to prevent role access error
+    if (!user) throw new Error('Unauthorized')
+
     const logId = parseInt(params.id)
 
     const { data, error } = await authenticatedSupabase

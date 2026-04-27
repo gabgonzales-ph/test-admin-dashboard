@@ -88,6 +88,9 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
 
   .use(requireAdminOrUploader())
   .get('/', async ({ query, user }) => {
+    // Guard for unauthorized access
+    if (!user) throw new Error('Unauthorized')
+
     const page = parseInt(query.page as string) || 1
     const limit = parseInt(query.limit as string) || 10
     const search = query.search as string
@@ -172,6 +175,9 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
 
   // Get single ordinance by ID
   .get('/:id', async ({ params, user }) => {
+    // Guard for unauthorized access
+    if (!user) throw new Error('Unauthorized')
+
     const { id } = params
     const ordinanceId = parseInt(id)
 
@@ -220,6 +226,9 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
 
   // Create new ordinance
   .post('/', async ({ body, user }) => {
+    // Guard for unauthorized access
+    if (!user) throw new Error('Unauthorized')
+
     const validation = CreateOrdinanceSchema.safeParse(body)
 
     if (!validation.success) {
@@ -254,6 +263,9 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
 
   // Update ordinance
   .patch('/:id', async ({ params, body, user }) => {
+    // Guard for unauthorized access
+    if (!user) throw new Error('Unauthorized')
+
     const { id } = params
     const ordinanceId = parseInt(id)
 
@@ -314,6 +326,9 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
   // Delete ordinance (admin only)
  .use(requireAdmin())
   .delete('/:id', async ({ params, user }) => {
+    // Guard for unauthorized access
+    if (!user) throw new Error('Unauthorized')
+
     const { id } = params
     const ordinanceId = parseInt(id)
 
@@ -332,26 +347,22 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
       throwNotFoundError('Ordinance')
     }
 
-    // *** THIS IS THE NEWLY ADDED LOGIC ***
+    // Storage deletion logic
     if (existingOrdinance!.document_path) {
       try {
         const url = new URL(existingOrdinance!.document_path)
-        // Extract the path after the /documents/ part
         const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('documents/')))
         
         if (pathToDelete) {
           console.log(`[DELETE] Deleting from storage: ${pathToDelete}`)
-          // Delete from the 'documents' bucket
           await authenticatedSupabase.storage.from('documents').remove([pathToDelete])
         }
       } catch (e) {
         console.error("Could not parse URL or delete from storage:", e)
-        // Don't block the ordinance deletion even if storage fails
       }
     }
-    // *** END OF NEW LOGIC ***
 
-    const { error } = await authenticatedSupabase // Use authenticatedSupabase
+    const { error } = await authenticatedSupabase 
       .from('ordinances')
       .delete()
       .eq('ordinance_id', ordinanceId)
@@ -374,4 +385,3 @@ export const ordinanceRoutes = new Elysia({ prefix: '/ordinances' })
       id: t.String()
     })
   })
-
