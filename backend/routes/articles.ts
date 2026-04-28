@@ -299,7 +299,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
         excerpt: validated.excerpt,
         body: validated.body,
         featured_media_id: validated.featured_media_id,
-        author_id: user.userId, // Error solved!
+        author_id: user!.userId,
         category_id: validated.category_id,
         status: 'draft',
         created_at: new Date().toISOString(),
@@ -328,7 +328,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
 
     // Fixed references to user.userId and data.article_id
     await auditHelpers.logUserAction(
-      user.userId,
+  user!.userId, 
       'CREATE',
       'article',
       data.article_id,
