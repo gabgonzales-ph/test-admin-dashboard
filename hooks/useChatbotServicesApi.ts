@@ -25,10 +25,10 @@ async function apiFetch<T>(
   return { data: json.data, pagination: json.meta?.pagination ?? null };
 }
 
-// ── GET /api/services ──────────────────────────────────────────────────
+// ── GET /api/chat/services ──────────────────────────────────────────────────
 
 function fetchServices(): Promise<ApiResponse<Service[]>> {
-  return apiFetch<Service[]>('/api/services');
+  return apiFetch<Service[]>('/api/chat/services');
 }
 
 export function useGetServices() {
@@ -36,10 +36,10 @@ export function useGetServices() {
   return useApi<Service[], []>(fn);
 }
 
-// ── POST /api/services ─────────────────────────────────────────────────
+// ── POST /api/chat/services ─────────────────────────────────────────────────
 
 function createService(payload: CreateServicePayload): Promise<ApiResponse<Service>> {
-  return apiFetch<Service>('/api/services', {
+  return apiFetch<Service>('/api/chat/services', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -50,10 +50,10 @@ export function useCreateService() {
   return useApi<Service, [CreateServicePayload]>(fn);
 }
 
-// ── PUT /api/services/:id ──────────────────────────────────────────────
+// ── PUT /api/chat/services/:id ──────────────────────────────────────────────
 
 function updateService(id: number, payload: UpdateServicePayload): Promise<ApiResponse<Service>> {
-  return apiFetch<Service>(`/api/services/${id}`, {
+  return apiFetch<Service>(`/api/chat/services/${id}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
@@ -67,10 +67,10 @@ export function useUpdateService() {
   return useApi<Service, [number, UpdateServicePayload]>(fn);
 }
 
-// ── DELETE /api/services/:id ───────────────────────────────────────────
+// ── DELETE /api/chat/services/:id ───────────────────────────────────────────
 
 function deleteService(id: number): Promise<ApiResponse<Service>> {
-  return apiFetch<Service>(`/api/services/${id}`, { method: 'DELETE' });
+  return apiFetch<Service>(`/api/chat/services/${id}`, { method: 'DELETE' });
 }
 
 export function useDeleteService() {

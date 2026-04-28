@@ -1,3 +1,4 @@
+import 'server-only'
 import { Elysia } from 'elysia'
 import { cors } from '@elysiajs/cors'
 import { swagger } from '@elysiajs/swagger'
@@ -13,6 +14,7 @@ import { ordinanceRoutes } from '@/backend/routes/ordinances'
 import { notificationRoutes } from '@/backend/routes/notifications'
 import { auditLogRoutes } from './routes/auditLogs'
 import { publicationRoutes } from '@/backend/routes/publications'
+import { chatRoutes } from '@/backend/routes/chat'
 import { errorHandler } from './middleware/error'
 import { auditMiddleware } from './middleware/audit'
 import { authenticatedSupabase } from '@/backend/config/database'
@@ -20,8 +22,7 @@ import { authenticatedSupabase } from '@/backend/config/database'
 const isDev = process.env.NODE_ENV === 'development'
 
 export const app = new Elysia()
-  // 1. Global Middleware & Error Handling
-  .use(errorHandler) // Moved to top-level to catch everything
+  .use(errorHandler)
   .use(cors({
     origin: [
       'http://localhost:3000',
@@ -35,7 +36,6 @@ export const app = new Elysia()
     secret: process.env.JWT_SECRET || 'super-secret-jwt-key'
   }))
   .onError(({ code, error, set, path }) => {
-    // Fallback/Diagnostic global log
     console.error('Global error caught in elysia.ts:', { code, path, error })
     switch (code) {
       case 'NOT_FOUND':
@@ -64,8 +64,7 @@ export const app = new Elysia()
         }
     }
   })
-  
-  // 2. API Routes Group
+
   .group('/api', (api) => {
     if (isDev) {
       api.use(swagger({
@@ -78,50 +77,51 @@ export const app = new Elysia()
           },
           servers: [{ url: '/api', description: 'API Base Path' }],
           tags: [
-            { name: 'Auth', description: 'Authentication endpoints' },
-            { name: 'Personnel', description: 'Personnel management' },
-            { name: 'Articles', description: 'News and announcements' },
-            { name: 'Events', description: 'Event management' },
-            { name: 'Services', description: 'Government services' },
+            { name: 'Auth',         description: 'Authentication endpoints' },
+            { name: 'Personnel',    description: 'Personnel management' },
+            { name: 'Articles',     description: 'News and announcements' },
+            { name: 'Events',       description: 'Event management' },
+            { name: 'Services',     description: 'Government services' },
             { name: 'Transparency', description: 'Transparency and accountability' },
-            { name: 'Search', description: 'Search functionality' }
+            { name: 'Search',       description: 'Search functionality' },
+            { name: 'Chatbot',      description: 'Chatbot FAQs and services' },
           ]
         }
       }))
     }
 
-api.get('/test-audit', async () => {
-  const { data, error, status } = await authenticatedSupabase
-    .from('audit_log')
-    .insert({
-      user_id:     1,
-      action:      'TEST',      // ← correct column
-      entity_type: 'test',      // ← correct column
-      entity_id:   null,
-      changes:     { test: true }, // ← correct column
-      created_at:  new Date().toISOString() // ← correct column
-    })
-    .select()
+    api.get('/test-audit', async () => {
+      const { data, error, status } = await authenticatedSupabase
+        .from('audit_log')
+        .insert({
+          user_id:     1,
+          action:      'TEST',
+          entity_type: 'test',
+          entity_id:   null,
+          changes:     { test: true },
+          created_at:  new Date().toISOString()
+        })
+        .select()
 
-  console.log('[TEST] Insert result:', { data, error, status })
-  return { data, error, status }
-})
+      console.log('[TEST] Insert result:', { data, error, status })
+      return { data, error, status }
+    })
 
     return api
-      .use(auditMiddleware) // errorHandler removed from here
+      .use(auditMiddleware)
       .get('/', () => ({
-        message: 'SPC Website API',
-        version: '1.0.0',
+        message:   'SPC Website API',
+        version:   '1.0.0',
         timestamp: new Date().toISOString()
       }))
       .get('/health', () => ({
-        status: 'healthy',
+        status:    'healthy',
         timestamp: new Date().toISOString()
       }))
       .get('/status', () => ({
-        api: 'SPC Website API',
-        status: 'operational',
-        version: '1.0.0',
+        api:         'SPC Website API',
+        status:      'operational',
+        version:     '1.0.0',
         environment: process.env.NODE_ENV || 'development'
       }))
       .use(userRoutes)
@@ -134,6 +134,7 @@ api.get('/test-audit', async () => {
       .use(publicationRoutes)
       .use(notificationRoutes)
       .use(auditLogRoutes)
+      .use(chatRoutes)
   })
   .use(staticPlugin({
     assets: 'public',

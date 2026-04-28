@@ -280,11 +280,6 @@ export const categoryRoutes = new Elysia({ prefix: '/categories' })
       throw new Error('Failed to create category')
     }
 
-    if (error || !data) {
-  console.log('Category insert error:', error)
-  throw new Error('Failed to create category')
-}
-
     // Log audit action
     await auditHelpers.logUserAction(
       user.userId,
@@ -474,20 +469,21 @@ export const categoryRoutes = new Elysia({ prefix: '/categories' })
   })
 
 // Helper function to check if a category is a descendant of another
-async function checkIsDescendant(potentialDescendantId: number, ancestorId: number): Promise<boolean> {
+async function checkIsDescendant(
+  potentialDescendantId: number,
+  ancestorId: number,
+  depth = 0
+): Promise<boolean> {
+  if (depth > 100) throw new Error('Category hierarchy too deep')
+
   const { data: category } = await authenticatedSupabase
     .from('categories')
     .select('parent_category_id')
     .eq('category_id', potentialDescendantId)
     .single()
 
-  if (!category || !category.parent_category_id) {
-    return false
-  }
+  if (!category || !category.parent_category_id) return false
+  if (category.parent_category_id === ancestorId) return true
 
-  if (category.parent_category_id === ancestorId) {
-    return true
-  }
-
-  return checkIsDescendant(category.parent_category_id, ancestorId)
+  return checkIsDescendant(category.parent_category_id, ancestorId, depth + 1)
 }

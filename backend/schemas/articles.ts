@@ -10,7 +10,6 @@ export const ArticleSchema = z.object({
   author_id: z.number().nullable(),
   category_id: z.number().nullable(),
   published_at: z.coerce.date().nullable(),
-  is_published: z.boolean(),
   status: z.enum(["draft", "review", "published", "archived"]).default("draft"),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus,
@@ -16,9 +17,30 @@ import {
 } from "lucide-react";
 import { UserRole } from "@/context/AuthContext";
 import { RoleGate, getUserCapabilities } from "@/components/RoleBasedAccess";
-import { usePublicationsApi, formatDate } from "@/hooks/usePublicationsApi";
+import { uploadVacancyDocument } from "@/lib/supabase-upload";
+import {
+  useGetPublications,
+  useCreatePublication,
+  useUpdatePublication,
+  useDeletePublication,
+} from "@/hooks";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
+
+interface Publication {
+  publication_id: number;
+  title: string;
+  file_path: string;
+  pdf_url: string | null;
+  uploaded_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PublicationFormData {
+  title: string;
+  file_path: string; // Storage path — never the signed URL
+}
 
 interface PublicationsSectionProps {
   userRole?: UserRole;
@@ -26,36 +48,163 @@ interface PublicationsSectionProps {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
 const fadeInUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } };
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function PublicationsSection({ userRole }: PublicationsSectionProps) {
+  const [isModalOpen, setIsModalOpen]     = useState(false);
+  const [modalMode,   setModalMode]       = useState<"create" | "edit" | "view">("create");
+  const [selected,    setSelected]        = useState<Publication | null>(null);
+  const [formData,    setFormData]        = useState<PublicationFormData>({ title: "", file_path: "" });
+  const [uploadProgress, setUploadProgress] = useState("");
+  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const capabilities = getUserCapabilities(userRole);
 
-  const {
-    isModalOpen,
-    modalMode,
-    selected,
-    formData,
-    setFormData,
-    uploadProgress,
-    uploadedFileName,
-    fileInputRef,
-    currentYear,
-    publications,
-    getPublicationsApi,
-    createPublicationApi,
-    updatePublicationApi,
-    openCreateModal,
-    openEditModal,
-    openViewModal,
-    closeModal,
-    handleFileSelect,
-    handleDelete,
-    handleSubmit,
-    loadPublications,
-  } = usePublicationsApi();
+  const getPublicationsApi   = useGetPublications();
+  const createPublicationApi = useCreatePublication();
+  const updatePublicationApi = useUpdatePublication();
+  const deletePublicationApi = useDeletePublication();
+
+  // FIX: Destructure to avoid stale closure issues in useCallback
+  const { execute: executeGetPublications } = getPublicationsApi;
+  const currentYear = String(new Date().getFullYear());
+
+  const loadPublications = useCallback(async () => {
+    try {
+      await executeGetPublications({ limit: 100, year: currentYear });
+    } catch (err) {
+      console.error("Error loading publications:", err);
+    }
+  }, [executeGetPublications, currentYear]);
+
+  // Load publications on mount or when dependencies change
+  useEffect(() => {
+    loadPublications();
+  }, [loadPublications]);
+
+  const publications: Publication[] = Array.isArray(getPublicationsApi.data)
+    ? getPublicationsApi.data as Publication[]
+    : (getPublicationsApi.data as { data?: Publication[] })?.data ?? [];
+
+  // ── Modal helpers ─────────────────────────────────────────────────────────
+
+  const openCreateModal = () => {
+    setModalMode("create");
+    setFormData({ title: "", file_path: "" });
+    setUploadedFileName(null);
+    setSelected(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (pub: Publication) => {
+    setModalMode("edit");
+    setFormData({ title: pub.title, file_path: pub.file_path });
+    setUploadedFileName(pub.file_path.split("/").pop() || null);
+    setSelected(pub);
+    setIsModalOpen(true);
+  };
+
+  const openViewModal = (pub: Publication) => {
+    setModalMode("view");
+    setSelected(pub);
+    setIsModalOpen(true);
+  };
+
+  const closeModal = () => {
+    if (uploadProgress) return; // Prevent closing during upload
+    setIsModalOpen(false);
+    setUploadProgress("");
+  };
+
+  // ── PDF upload ────────────────────────────────────────────────────────────
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadProgress("Uploading PDF...");
+    try {
+      const result = await uploadVacancyDocument(file);
+      if (result.success && result.path) {
+        setFormData((prev) => ({ ...prev, file_path: result.path! }));
+        setUploadedFileName(file.name);
+      } else {
+        throw new Error(result.error || "Upload failed");
+      }
+    } catch (err) {
+      console.error("PDF upload failed:", err);
+      alert(err instanceof Error ? err.message : "An error occurred during upload.");
+    } finally {
+      setUploadProgress("");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  // ── Delete ────────────────────────────────────────────────────────────────
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Are you sure you want to delete this publication?")) return;
+    const res = await deletePublicationApi.execute(id);
+    if (res) loadPublications();
+  };
+
+  // ── Submit ────────────────────────────────────────────────────────────────
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!formData.file_path) {
+      alert("Please upload a PDF file before saving.");
+      return;
+    }
+
+    setUploadProgress("Saving...");
+    try {
+      let success = false;
+
+      if (modalMode === "create") {
+        const res = await createPublicationApi.execute({
+          title:     formData.title,
+          file_path: formData.file_path,
+        });
+        success = !!res;
+      } else if (modalMode === "edit" && selected) {
+        const changes: Partial<{ title: string; file_path: string }> = {};
+        if (formData.title     !== selected.title)     changes.title     = formData.title;
+        if (formData.file_path !== selected.file_path) changes.file_path = formData.file_path;
+
+        // FIX: Guard empty PATCH — skip API call if nothing changed
+        if (Object.keys(changes).length === 0) {
+          closeModal();
+          return;
+        }
+
+        const res = await updatePublicationApi.execute(selected.publication_id, changes);
+        success = !!res;
+      }
+
+      if (success) {
+        closeModal();
+        loadPublications();
+      }
+    } catch (err) {
+      console.error("Error saving publication:", err);
+      alert(`Failed to save: ${err instanceof Error ? err.message : "Unknown error"}`);
+    } finally {
+      setUploadProgress("");
+    }
+  };
 
   // ─── Render ───────────────────────────────────────────────────────────────
 

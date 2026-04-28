@@ -238,7 +238,7 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
     }
 
     // If image_media_id is being updated, verify it exists
-    if (validated.image_media_id) {
+    if (validated.image_media_id !== undefined) {
       const { data: mediaExists } = await authenticatedSupabase
         .from('media')
         .select('media_id')
@@ -256,7 +256,8 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
     }
     if (validated.title !== undefined) updateData.title = validated.title
     if (validated.description !== undefined) updateData.description = validated.description
-    if (validated.image_media_id) updateData.image_media_id = validated.image_media_id
+    // FIX: Using undefined check instead of truthy check
+    if (validated.image_media_id !== undefined) updateData.image_media_id = validated.image_media_id
     if (validated.link_url !== undefined) updateData.link_url = validated.link_url
     if (validated.order_index !== undefined) updateData.order_index = validated.order_index
     if (validated.active !== undefined) updateData.active = validated.active
@@ -310,69 +311,73 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
   })
 
   // Delete banner
- .delete('/:id', async ({ params, user }) => {
-    const bannerId = parseInt(params.id);
+  .delete('/:id', async ({ params, user }) => {
+    const bannerId = parseInt(params.id)
 
     const { data: existingBanner, error: fetchError } = await authenticatedSupabase
-        .from('banners')
-        .select('banner_id, title, image_media_id')
-        .eq('banner_id', bannerId)
-        .single();
+      .from('banners')
+      .select('banner_id, title, image_media_id')
+      .eq('banner_id', bannerId)
+      .single()
 
     if (fetchError || !existingBanner) {
-        throwNotFoundError('Banner');
+      throwNotFoundError('Banner')
     }
 
-    // Now, handle the associated media file before deleting the banner
-    if (existingBanner!.image_media_id) {
-        const { data: media, error: mediaError } = await authenticatedSupabase
-            .from('media')
-            .select('file_path')
-            .eq('media_id', existingBanner!.image_media_id)
-            .single();
-
-        if (media && media.file_path) {
-            try {
-                // Extract the path from the full signed URL to delete from storage
-                const url = new URL(media.file_path);
-                const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')));
-                
-                if (pathToDelete) {
-                    await authenticatedSupabase.storage.from('media').remove([pathToDelete]);
-                }
-            } catch (e) {
-                console.error("Could not parse URL or delete from storage:", e);
-            }
-            
-            // Delete the record from the media table
-            await authenticatedSupabase.from('media').delete().eq('media_id', existingBanner!.image_media_id);
-        }
-    }
-
-    // Finally, delete the banner record itself
+    // ✅ FIX 1: Delete banner record first
     const { error: deleteBannerError } = await authenticatedSupabase
-        .from('banners')
-        .delete()
-        .eq('banner_id', bannerId);
+      .from('banners')
+      .delete()
+      .eq('banner_id', bannerId)
 
     if (deleteBannerError) {
-        throw new Error('Failed to delete banner record');
+      throw new Error('Failed to delete banner record')
     }
 
-    await auditHelpers.logUserAction(
-        user.userId,
-        'DELETE',
-        'banner',
-        bannerId,
-        {
-            deleted_by: user.userId,
-            title: existingBanner!.title
-        }
-    );
+    // ✅ FIX 2: Clean up media only after banner is confirmed deleted
+    if (existingBanner.image_media_id) {
+      const { data: media } = await authenticatedSupabase
+        .from('media')
+        .select('file_path')
+        .eq('media_id', existingBanner.image_media_id)
+        .single()
 
-    return successResponse(null, 'Banner deleted successfully');
+      if (media?.file_path) {
+        try {
+          // Extract the path from the full signed URL to delete from storage
+          const url = new URL(media.file_path)
+          const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
+
+          if (pathToDelete) {
+            await authenticatedSupabase.storage.from('media').remove([pathToDelete])
+          }
+        } catch (e) {
+          console.error('Could not parse URL or delete from storage:', e)
+        }
+
+        // Delete the record from the media table
+        await authenticatedSupabase
+          .from('media')
+          .delete()
+          .eq('media_id', existingBanner.image_media_id)
+      }
+    }
+
+    // Log audit action
+    await auditHelpers.logUserAction(
+      user.userId,
+      'DELETE',
+      'banner',
+      bannerId,
+      {
+        deleted_by: user.userId,
+        title: existingBanner.title
+      }
+    )
+
+    return successResponse(null, 'Banner deleted successfully')
   }, {
-      params: t.Object({
-          id: t.String()
-      })
-  });
+    params: t.Object({
+      id: t.String()
+    })
+  })

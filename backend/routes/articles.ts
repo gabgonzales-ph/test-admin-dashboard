@@ -148,7 +148,11 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
   })
 
   // Protected routes - Require authentication
-    .get('/manage', async ({ query}) => {
+    
+  .use(authMiddleware)
+  .use(requireAdminOrPublisher())
+
+  .get('/manage', async ({ query}) => {
     const page = parseInt(query.page as string) || 1
     const limit = parseInt(query.limit as string) || 100
     const search = query.search as string
@@ -159,7 +163,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
     const toDate = query.to_date as string
 
     // Build count query
-    let countQuery = supabase
+    let countQuery = authenticatedSupabase
       .from('articles')
       .select('*', { count: 'exact', head: true })
 
@@ -230,8 +234,6 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
       total: count || 0
     })
   })
-  .use(authMiddleware)
-  .use(requireAdminOrPublisher())
 
 
   // Get single article by ID (any status) WITH MEDIA AND CATEGORY - for admin/publisher
@@ -504,67 +506,51 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
     })
   })
 
- .delete('/:id', async ({ params, user }) => {
-    const articleId = parseInt(params.id);
+.delete('/:id', async ({ params, user }) => {
+  const articleId = parseInt(params.id)
 
-    const { data: existingArticle, error: fetchError } = await authenticatedSupabase
-        .from('articles')
-        .select('article_id, title, slug, featured_media_id')
-        .eq('article_id', articleId)
-        .single();
+  const { data: existingArticle, error: fetchError } = await authenticatedSupabase
+    .from('articles')
+    .select('article_id, title, slug, featured_media_id')
+    .eq('article_id', articleId)
+    .single()
 
-    if (fetchError || !existingArticle) {
-        throwNotFoundError('Article');
+  if (fetchError || !existingArticle) throwNotFoundError('Article')
+
+  // ✅ Delete article first
+  const { error: deleteArticleError } = await authenticatedSupabase
+    .from('articles')
+    .delete()
+    .eq('article_id', articleId)
+
+  if (deleteArticleError) throw new Error('Failed to delete article')
+
+  // ✅ Only clean up media after article is confirmed deleted
+  if (existingArticle!.featured_media_id) {
+    const { data: media } = await authenticatedSupabase
+      .from('media')
+      .select('file_path')
+      .eq('media_id', existingArticle!.featured_media_id)
+      .single()
+
+    if (media?.file_path) {
+      try {
+        const url = new URL(media.file_path)
+        const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
+        if (pathToDelete) await authenticatedSupabase.storage.from('media').remove([pathToDelete])
+      } catch (e) {
+        console.error('Could not parse URL or delete from storage:', e)
+      }
+      await authenticatedSupabase.from('media').delete().eq('media_id', existingArticle!.featured_media_id)
     }
+  }
 
-    // Handle media deletion first
-    if (existingArticle!.featured_media_id) {
-        const { data: media, error: mediaError } = await authenticatedSupabase
-            .from('media')
-            .select('file_path')
-            .eq('media_id', existingArticle!.featured_media_id)
-            .single();
+  await auditHelpers.logUserAction(user.userId, 'DELETE', 'article', articleId, {
+    title: existingArticle!.title,
+    slug:  existingArticle!.slug,
+  })
 
-        if (media && media.file_path) {
-            try {
-                const url = new URL(media.file_path);
-                const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')));
-                
-                if (pathToDelete) {
-                    await authenticatedSupabase.storage.from('media').remove([pathToDelete]);
-                }
-            } catch(e) {
-                console.error("Could not parse URL or delete from storage:", e);
-            }
-
-            await authenticatedSupabase.from('media').delete().eq('media_id', existingArticle!.featured_media_id);
-        }
-    }
-
-    // Now, delete the article
-    const { error: deleteArticleError } = await authenticatedSupabase
-        .from('articles')
-        .delete()
-        .eq('article_id', articleId);
-
-    if (deleteArticleError) {
-        throw new Error('Failed to delete article');
-    }
-
-    await auditHelpers.logUserAction(
-        user.userId,
-        'DELETE',
-        'article',
-        articleId,
-        {
-            title: existingArticle!.title,
-            slug: existingArticle!.slug
-        }
-    );
-
-    return successResponse(null, 'Article deleted successfully');
-  }, {
-      params: t.Object({
-          id: t.String()
-      })
-  });
+  return successResponse(null, 'Article deleted successfully')
+}, {
+  params: t.Object({ id: t.String() })
+})

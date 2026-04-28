@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { authenticatedSupabase } from '@/backend/config/database'
-import { authMiddleware, requireAdmin } from '@/backend/middleware/auth'
+import { authMiddleware, requireAdmin, assertUser } from '@/backend/middleware/auth'
 import { throwNotFoundError } from '@/backend/middleware/error'
 import { type AuditLog } from '@/backend/schemas/auditLogs'
 import { successResponse } from '@/backend/utils/response'
@@ -31,14 +31,13 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
   .use(authMiddleware)
 
   .get('/', async ({ query, user }) => {
-    // Null guard to prevent role access error
-    if (!user) throw new Error('Unauthorized')
+    assertUser(user)
 
     const page       = parseInt(query.page        as string) || 1
     const limit      = parseInt(query.limit       as string) || 50
     const userId     = query.user_id    ? parseInt(query.user_id    as string) : undefined
-    const action     = query.action_type as string | undefined  // keep param name for frontend compat
-    const entityType = query.entity      as string | undefined
+    const action     = query.action_type as string | undefined
+    const entityType = query.entity       as string | undefined
     const entityId   = query.entity_id  ? parseInt(query.entity_id  as string) : undefined
     const fromDate   = query.from_date   as string | undefined
     const toDate     = query.to_date     as string | undefined
@@ -97,7 +96,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     if (error) throw new Error('Failed to fetch audit logs')
 
     return formatPaginationResponse({
-      data: (data ?? []) as AuditLog[],
+      data: (data ?? []) as unknown as AuditLog[],
       page,
       limit,
       total: count || 0
@@ -105,14 +104,13 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
   })
 
   .get('/user/:userId', async ({ params, query, user }) => {
-    // Null guard to prevent role access error
-    if (!user) throw new Error('Unauthorized')
+    assertUser(user)
 
     const targetUserId = parseInt(params.userId)
     const page       = parseInt(query.page   as string) || 1
     const limit      = parseInt(query.limit  as string) || 50
     const action     = query.action_type as string | undefined
-    const entityType = query.entity      as string | undefined
+    const entityType = query.entity       as string | undefined
     const fromDate   = query.from_date   as string | undefined
     const toDate     = query.to_date     as string | undefined
 
@@ -165,7 +163,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     if (error) throw new Error('Failed to fetch audit logs')
 
     return formatPaginationResponse({
-      data: (data ?? []) as AuditLog[],
+      data: (data ?? []) as unknown as AuditLog[],
       page,
       limit,
       total: count || 0
@@ -174,7 +172,9 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     params: t.Object({ userId: t.String() })
   })
 
-  .get('/entity/:entityType/:entityId', async ({ params, query }) => {
+  .get('/entity/:entityType/:entityId', async ({ params, query, user }) => {
+    assertUser(user)
+
     const { entityType, entityId } = params
     const page     = parseInt(query.page   as string) || 1
     const limit    = parseInt(query.limit  as string) || 50
@@ -182,11 +182,29 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     const fromDate = query.from_date   as string | undefined
     const toDate   = query.to_date     as string | undefined
 
+    const { data: userAccounts, error: userError } = await authenticatedSupabase
+      .from('user_accounts')
+      .select('user_id, role')
+
+    if (userError) throw new Error('Failed to fetch user accounts')
+
+    let allowedUserIds: number[]
+    if (user.role === 'admin') {
+      allowedUserIds = userAccounts.map(u => u.user_id)
+    } else if (user.role === 'publisher') {
+      allowedUserIds = userAccounts.filter(u => u.role === 'publisher').map(u => u.user_id)
+    } else if (user.role === 'uploader') {
+      allowedUserIds = userAccounts.filter(u => u.role === 'uploader').map(u => u.user_id)
+    } else {
+      allowedUserIds = [user.userId]
+    }
+
     let countQuery = authenticatedSupabase
       .from('audit_log')
       .select('*', { count: 'exact', head: true })
       .eq('entity_type', entityType)
       .eq('entity_id',   parseInt(entityId))
+      .in('user_id', allowedUserIds)
 
     if (action)   countQuery = countQuery.eq('action',      action)
     if (fromDate) countQuery = countQuery.gte('created_at', fromDate)
@@ -203,6 +221,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
       .select(LOG_SELECT)
       .eq('entity_type', entityType)
       .eq('entity_id',   parseInt(entityId))
+      .in('user_id', allowedUserIds)
 
     if (action)   dataQuery = dataQuery.eq('action',      action)
     if (fromDate) dataQuery = dataQuery.gte('created_at', fromDate)
@@ -215,7 +234,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     if (error) throw new Error('Failed to fetch audit logs')
 
     return formatPaginationResponse({
-      data: (data ?? []) as AuditLog[],
+      data: (data ?? []) as unknown as AuditLog[],
       page,
       limit,
       total: count || 0
@@ -224,7 +243,6 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     params: t.Object({ entityType: t.String(), entityId: t.String() })
   })
 
-  // /stats/* — admin only, BEFORE /:id
   .group('/stats', app => app
     .use(requireAdmin())
 
@@ -232,28 +250,75 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
       const fromDate = query.from_date as string | undefined
       const toDate   = query.to_date   as string | undefined
 
-      let baseQuery = authenticatedSupabase.from('audit_log').select('*')
-      if (fromDate) baseQuery = baseQuery.gte('created_at', fromDate)
-      if (toDate)   baseQuery = baseQuery.lte('created_at', toDate)
+      // Total count — head-only, no row data fetched
+      let countQuery = authenticatedSupabase
+        .from('audit_log')
+        .select('*', { count: 'exact', head: true })
+      if (fromDate) countQuery = countQuery.gte('created_at', fromDate)
+      if (toDate)   countQuery = countQuery.lte('created_at', toDate)
+      const { count: total_logs, error: countError } = await countQuery
+      if (countError) throw new Error('Failed to fetch audit log count')
 
-      const { data: logs, error } = await baseQuery
-      if (error) throw new Error('Failed to fetch audit logs for statistics')
+      // Aggregate by action
+      let actionQuery = authenticatedSupabase
+        .from('audit_log')
+        .select('action')
+      if (fromDate) actionQuery = actionQuery.gte('created_at', fromDate)
+      if (toDate)   actionQuery = actionQuery.lte('created_at', toDate)
+      const { data: actionRows, error: actionError } = await actionQuery
+      if (actionError) throw new Error('Failed to fetch action breakdown')
 
-      const stats = {
-        total_logs:         logs?.length || 0,
-        by_action:          {} as Record<string, number>,
-        by_entity_type:     {} as Record<string, number>,
-        by_user:            {} as Record<number, number>,
-        recent_activities:  (logs ?? []).slice(0, 10) as AuditLog[]
-      }
-
-      logs?.forEach((log: AuditLog) => {
-        stats.by_action[log.action]           = (stats.by_action[log.action]           || 0) + 1
-        if (log.entity_type) stats.by_entity_type[log.entity_type] = (stats.by_entity_type[log.entity_type] || 0) + 1
-        if (log.user_id)     stats.by_user[log.user_id]            = (stats.by_user[log.user_id]            || 0) + 1
+      const by_action: Record<string, number> = {}
+      actionRows?.forEach(({ action }: { action: string }) => {
+        by_action[action] = (by_action[action] || 0) + 1
       })
 
-      return successResponse(stats)
+      // Aggregate by entity_type
+      let entityQuery = authenticatedSupabase
+        .from('audit_log')
+        .select('entity_type')
+      if (fromDate) entityQuery = entityQuery.gte('created_at', fromDate)
+      if (toDate)   entityQuery = entityQuery.lte('created_at', toDate)
+      const { data: entityRows, error: entityError } = await entityQuery
+      if (entityError) throw new Error('Failed to fetch entity breakdown')
+
+      const by_entity_type: Record<string, number> = {}
+      entityRows?.forEach(({ entity_type }: { entity_type: string | null }) => {
+        if (entity_type) by_entity_type[entity_type] = (by_entity_type[entity_type] || 0) + 1
+      })
+
+      // Aggregate by user
+      let userQuery = authenticatedSupabase
+        .from('audit_log')
+        .select('user_id')
+      if (fromDate) userQuery = userQuery.gte('created_at', fromDate)
+      if (toDate)   userQuery = userQuery.lte('created_at', toDate)
+      const { data: userRows, error: userError } = await userQuery
+      if (userError) throw new Error('Failed to fetch user breakdown')
+
+      const by_user: Record<number, number> = {}
+      userRows?.forEach(({ user_id }: { user_id: number | null }) => {
+        if (user_id) by_user[user_id] = (by_user[user_id] || 0) + 1
+      })
+
+      // Recent activities — lightweight, limited to 10
+      let recentQuery = authenticatedSupabase
+        .from('audit_log')
+        .select(LOG_SELECT)
+        .order('created_at', { ascending: false })
+        .limit(10)
+      if (fromDate) recentQuery = recentQuery.gte('created_at', fromDate)
+      if (toDate)   recentQuery = recentQuery.lte('created_at', toDate)
+      const { data: recent_activities, error: recentError } = await recentQuery
+      if (recentError) throw new Error('Failed to fetch recent activities')
+
+      return successResponse({
+        total_logs:        total_logs || 0,
+        by_action,
+        by_entity_type,
+        by_user,
+        recent_activities: (recent_activities ?? []) as unknown as AuditLog[],
+      })
     })
 
     .get('/action-types', async () => {
@@ -331,14 +396,12 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
         .limit(limit)
 
       if (error) throw new Error('Failed to fetch timeline')
-      return successResponse((data ?? []) as AuditLog[])
+      return successResponse((data ?? []) as unknown as AuditLog[])
     })
   )
 
-  // /:id — LAST
   .get('/:id', async ({ params, user }) => {
-    // Null guard to prevent role access error
-    if (!user) throw new Error('Unauthorized')
+    assertUser(user)
 
     const logId = parseInt(params.id)
 

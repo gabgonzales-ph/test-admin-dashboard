@@ -9,6 +9,10 @@ export interface AuthUser {
   role: 'admin' | 'publisher' | 'uploader'
 }
 
+export function assertUser(user: AuthUser | null | undefined): asserts user is AuthUser {
+  if (!user) throw new Error('Unauthorized')
+}
+
 interface JwtPayload {
   userId: number
   username: string

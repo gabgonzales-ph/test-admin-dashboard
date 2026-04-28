@@ -124,8 +124,7 @@ export const documentRoutes = new Elysia({ prefix: '/documents' })
     }
 
     // Log file upload
-    await auditHelpers.logFileUpload(user.userId, validated.file_type, validated.file_path)
-
+await auditHelpers.logFileUpload(user.userId, validated.file_type, validated.file_path, data.document_id)
     // Log audit action
     await auditHelpers.logUserAction(
       user.userId,
@@ -249,7 +248,7 @@ export const documentRoutes = new Elysia({ prefix: '/documents' })
     }
 
     // Log file deletion
-    await auditHelpers.logFileDelete(user.userId, existingDocument!.file_type, existingDocument!.file_path)
+await auditHelpers.logFileDelete(user.userId, existingDocument!.file_type, existingDocument!.file_path, existingDocument!.document_id)
 
     // Log audit action
     await auditHelpers.logUserAction(

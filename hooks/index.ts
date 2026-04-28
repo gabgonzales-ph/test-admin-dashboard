@@ -12,3 +12,4 @@ export * from './useDocumentsApi';
 export * from './useOrdinancesApi';
 export * from './useNotificationsApi';
 export * from './useAuditLogsApi';
+export * from './usePublicationsApi'

@@ -141,7 +141,7 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
             onClick={openCreate}
             className="flex items-center space-x-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold shadow-lg transition-all"
           >
-            <Plus size={16} /><span>Add FAQ</span>
+            <Plus size={16} /><span>Add <i>Tanong</i></span>
           </motion.button>
         )}
       </div>
@@ -324,7 +324,7 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                   >
                     {isLoading
                       ? <><Loader2 size={16} className="animate-spin" /><span>Saving...</span></>
-                      : <span>{modalMode === 'create' ? 'Create FAQ' : 'Update FAQ'}</span>
+                      : <span>{modalMode === 'create' ? 'Create Tanong' : 'Update Tanong'}</span>
                     }
                   </button>
                 </div>

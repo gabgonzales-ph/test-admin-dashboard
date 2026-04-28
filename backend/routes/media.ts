@@ -120,7 +120,7 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
     }
 
     // Log file upload
-    await auditHelpers.logFileUpload(user.userId, validated.media_type, validated.file_path)
+await auditHelpers.logFileUpload(user.userId, validated.media_type, validated.file_path, data.media_id)
 
     // Log audit action
     await auditHelpers.logUserAction(
@@ -254,7 +254,7 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
     }
 
     // Log file deletion
-    await auditHelpers.logFileDelete(user.userId, existingMedia!.media_type, existingMedia!.file_path)
+await auditHelpers.logFileDelete(user.userId, existingMedia!.media_type, existingMedia!.file_path, existingMedia!.media_id)
 
     // Log audit action
     await auditHelpers.logUserAction(

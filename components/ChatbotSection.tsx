@@ -16,13 +16,13 @@ interface ChatbotSectionProps { userRole?: UserRole }
 const TABS: { id: Tab; label: string; icon: React.ReactNode; description: string }[] = [
   {
     id: 'faqs',
-    label: 'FAQs',
+    label: 'Tanong o Suhestiyon',
     icon: <HelpCircle size={18} />,
     description: 'Frequently asked questions served by the chatbot',
   },
   {
     id: 'services',
-    label: 'Services',
+    label: 'Serbisyo',
     icon: <Briefcase size={18} />,
     description: 'City services with links, fees, and requirements',
   },

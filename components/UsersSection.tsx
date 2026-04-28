@@ -51,7 +51,6 @@ interface GetUsersParams {
   is_active?: boolean;
 }
 
-
 const fadeInUp = {
   hidden: { opacity: 0, y: 20 },
   visible: { opacity: 1, y: 0 },
@@ -63,6 +62,7 @@ export default function UsersSection() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRole, setSelectedRole] = useState<'all' | UserRole>('all');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [currentPage, setCurrentPage] = useState(1);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'password'>('create');
@@ -88,14 +88,14 @@ export default function UsersSection() {
   const resetPasswordApi = useResetUserPassword();
 
   const loadUsers = useCallback(async () => {
-    const params: GetUsersParams = { page: 1, limit: 100 };
+    const params: GetUsersParams = { page: currentPage, limit: 20 };
     
     if (searchTerm) params.search = searchTerm;
     if (selectedRole !== 'all') params.role = selectedRole;
     if (selectedStatus !== 'all') params.is_active = selectedStatus === 'active';
 
     await executeGetUsers(params);
-  }, [executeGetUsers, searchTerm, selectedRole, selectedStatus]);
+  }, [executeGetUsers, searchTerm, selectedRole, selectedStatus, currentPage]);
 
   useEffect(() => {
     if (canManageUsers) {
@@ -219,7 +219,9 @@ export default function UsersSection() {
     );
   }
 
-  const users: User[] = Array.isArray(usersData) ? usersData : [];
+  const users: User[] = Array.isArray(usersData)
+    ? usersData
+    : (usersData as { data?: User[] })?.data ?? []
   
   return (
     <div className="space-y-6">
@@ -265,13 +267,19 @@ export default function UsersSection() {
               type="text"
               placeholder="Search users..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { 
+                setSearchTerm(e.target.value); 
+                setCurrentPage(1); 
+              }}
               className="w-full pl-10 pr-4 py-3 bg-white/60 backdrop-blur-sm border border-emerald-200/50 rounded-xl text-gray-800 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all duration-200"
             />
           </div>
           <select
             value={selectedRole}
-            onChange={(e) => setSelectedRole(e.target.value as 'all' | UserRole)}
+            onChange={(e) => { 
+              setSelectedRole(e.target.value as 'all' | UserRole); 
+              setCurrentPage(1); 
+            }}
             className="px-4 py-3 bg-white/60 backdrop-blur-sm border border-emerald-200/50 rounded-xl text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="all">All Roles</option>
@@ -281,7 +289,10 @@ export default function UsersSection() {
           </select>
           <select
             value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value as 'all' | 'active' | 'inactive')}
+            onChange={(e) => { 
+              setSelectedStatus(e.target.value as 'all' | 'active' | 'inactive'); 
+              setCurrentPage(1); 
+            }}
             className="px-4 py-3 bg-white/60 backdrop-blur-sm border border-emerald-200/50 rounded-xl text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="all">All Status</option>
@@ -313,109 +324,139 @@ export default function UsersSection() {
             <p className="text-gray-500 text-lg">No users found.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-gray-200">
-                  <th className="text-left py-3 px-4 font-semibold text-gray-700">Username</th>
-                  <th className="text-left py-3 px-4 font-semibold text-gray-700">Role</th>
-                  <th className="text-left py-3 px-4 font-semibold text-gray-700">Status</th>
-                  <th className="text-left py-3 px-4 font-semibold text-gray-700">Last Login</th>
-                  <th className="text-left py-3 px-4 font-semibold text-gray-700">Created</th>
-                  <th className="text-right py-3 px-4 font-semibold text-gray-700">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((user: User, index: number) => (
-                  <motion.tr
-                    key={user.user_id}
-                    variants={fadeInUp}
-                    initial="hidden"
-                    animate="visible"
-                    transition={{ delay: index * 0.05 }}
-                    className="border-b border-gray-100 hover:bg-emerald-50/30 transition-colors"
-                  >
-                    <td className="py-4 px-4">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold">
-                          {user.username.charAt(0).toUpperCase()}
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-gray-200">
+                    <th className="text-left py-3 px-4 font-semibold text-gray-700">Username</th>
+                    <th className="text-left py-3 px-4 font-semibold text-gray-700">Role</th>
+                    <th className="text-left py-3 px-4 font-semibold text-gray-700">Status</th>
+                    <th className="text-left py-3 px-4 font-semibold text-gray-700">Last Login</th>
+                    <th className="text-left py-3 px-4 font-semibold text-gray-700">Created</th>
+                    <th className="text-right py-3 px-4 font-semibold text-gray-700">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((user: User, index: number) => (
+                    <motion.tr
+                      key={user.user_id}
+                      variants={fadeInUp}
+                      initial="hidden"
+                      animate="visible"
+                      transition={{ delay: index * 0.05 }}
+                      className="border-b border-gray-100 hover:bg-emerald-50/30 transition-colors"
+                    >
+                      <td className="py-4 px-4">
+                        <div className="flex items-center space-x-3">
+                          <div className="w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold">
+                            {user.username.charAt(0).toUpperCase()}
+                          </div>
+                          <span className="font-medium text-gray-800">{user.username}</span>
                         </div>
-                        <span className="font-medium text-gray-800">{user.username}</span>
-                      </div>
-                    </td>
-                    <td className="py-4 px-4">
-                      <span
-                        className={`inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-medium border ${getRoleBadgeColor(
-                          user.role
-                        )}`}
-                      >
-                        {getRoleIcon(user.role)}
-                        <span className="capitalize">{user.role}</span>
-                      </span>
-                    </td>
-                    <td className="py-4 px-4">
-                      <span
-                        className={`inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-medium border ${
-                          user.is_active
-                            ? 'bg-green-100 text-green-700 border-green-200'
-                            : 'bg-gray-100 text-gray-700 border-gray-200'
-                        }`}
-                      >
-                        {user.is_active ? (
-                          <>
-                            <CheckCircle size={12} />
-                            <span>Active</span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle size={12} />
-                            <span>Inactive</span>
-                          </>
-                        )}
-                      </span>
-                    </td>
-                    <td className="py-4 px-4 text-sm text-gray-600">
-                      {user.last_login
-                        ? new Date(user.last_login).toLocaleDateString()
-                        : 'Never'}
-                    </td>
-                    <td className="py-4 px-4 text-sm text-gray-600">
-                      {new Date(user.created_at).toLocaleDateString()}
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="flex items-center justify-end space-x-2">
-                        <button
-                          onClick={() => openPasswordModal(user)}
-                          className="p-2 text-gray-600 hover:text-yellow-600 hover:bg-yellow-50 rounded-lg transition-colors"
-                          title="Reset Password"
+                      </td>
+                      <td className="py-4 px-4">
+                        <span
+                          className={`inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-medium border ${getRoleBadgeColor(
+                            user.role
+                          )}`}
                         >
-                          <Key size={16} />
-                        </button>
-                        <button
-                          onClick={() => openEditModal(user)}
-                          className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                          title="Edit User"
+                          {getRoleIcon(user.role)}
+                          <span className="capitalize">{user.role}</span>
+                        </span>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span
+                          className={`inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-medium border ${
+                            user.is_active
+                              ? 'bg-green-100 text-green-700 border-green-200'
+                              : 'bg-gray-100 text-gray-700 border-gray-200'
+                          }`}
                         >
-                          <Edit size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(user.user_id)}
-                          className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="Delete User"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          {user.is_active ? (
+                            <>
+                              <CheckCircle size={12} />
+                              <span>Active</span>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle size={12} />
+                              <span>Inactive</span>
+                            </>
+                          )}
+                        </span>
+                      </td>
+                      <td className="py-4 px-4 text-sm text-gray-600">
+                        {user.last_login
+                          ? new Date(user.last_login).toLocaleDateString()
+                          : 'Never'}
+                      </td>
+                      <td className="py-4 px-4 text-sm text-gray-600">
+                        {new Date(user.created_at).toLocaleDateString()}
+                      </td>
+                      <td className="py-4 px-4">
+                        <div className="flex items-center justify-end space-x-2">
+                          <button
+                            onClick={() => openPasswordModal(user)}
+                            className="p-2 text-gray-600 hover:text-yellow-600 hover:bg-yellow-50 rounded-lg transition-colors"
+                            title="Reset Password"
+                          >
+                            <Key size={16} />
+                          </button>
+                          <button
+                            onClick={() => openEditModal(user)}
+                            className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                            title="Edit User"
+                          >
+                            <Edit size={16} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(user.user_id)}
+                            className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            title="Delete User"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </td>
+                    </motion.tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination UI */}
+            {usersData && (usersData as { pagination?: { page: number; totalPages: number; total: number; hasPrevious: boolean; hasNext: boolean } }).pagination && (() => {
+              const pagination = (usersData as { pagination: { page: number; totalPages: number; total: number; hasPrevious: boolean; hasNext: boolean } }).pagination;
+              return pagination.totalPages > 1 ? (
+                <div className="flex items-center justify-between mt-6 pt-4 border-t border-gray-200">
+                  <button
+                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    disabled={!pagination.hasPrevious || usersLoading}
+                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-sm text-gray-600">
+                    Page <span className="font-bold">{pagination.page}</span> of{' '}
+                    <span className="font-bold">{pagination.totalPages}</span>{' '}
+                    <span className="text-gray-400">({pagination.total} users)</span>
+                  </span>
+                  <button
+                    onClick={() => setCurrentPage(p => Math.min(pagination.totalPages, p + 1))}
+                    disabled={!pagination.hasNext || usersLoading}
+                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Next
+                  </button>
+                </div>
+              ) : null;
+            })()}
+          </>
         )}
       </motion.div>
 
-      {/* Modal */}
+      {/* Modal Section remains the same for Create/Edit/Password resets */}
       <AnimatePresence>
         {isModalOpen && (
           <motion.div

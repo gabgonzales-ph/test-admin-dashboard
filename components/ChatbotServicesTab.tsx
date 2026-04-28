@@ -171,7 +171,7 @@ export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps
             onClick={openCreate}
             className="flex items-center space-x-2 px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold shadow-lg transition-all"
           >
-            <Plus size={16} /><span>Add Service</span>
+            <Plus size={16} /><span>Add <i>Serbisyo</i></span>
           </motion.button>
         )}
       </div>
@@ -393,7 +393,7 @@ export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps
                     >
                       {isLoading
                         ? <><Loader2 size={16} className="animate-spin" /><span>Saving...</span></>
-                        : <span>{modalMode === 'create' ? 'Create Service' : 'Update Service'}</span>
+                        : <span>{modalMode === 'create' ? 'Create Serbisyo' : 'Update Serbisyo'}</span>
                       }
                     </button>
                   </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence, Reorder } from 'framer-motion';
 import {
   Plus, Edit, Trash2, Eye, Image as ImageIcon,
@@ -10,7 +10,7 @@ import {
 import { UserRole } from '@/context/AuthContext';
 import { RoleGate, getUserCapabilities } from '@/components/RoleBasedAccess';
 import { useGetBannersManage, useCreateBanner, useUpdateBanner, useDeleteBanner } from "@/hooks/useBannersApi";
-import { useCreateMedia } from "@/hooks";
+import { useCreateMedia, apiRequest } from "@/hooks";
 import { uploadImageToSupabase } from '@/lib/supabase-upload';
 import Image from 'next/image';
 
@@ -62,6 +62,7 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'view'>('create');
   const [selectedBanner, setSelectedBanner] = useState<Banner | null>(null);
   const [isReordering, setIsReordering] = useState(false);
+  const [reorderItems, setReorderItems] = useState<Banner[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -70,7 +71,6 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
     title: '', description: '', image_path: '', link_url: '', active: true,
   });
 
-  const [banners, setBanners] = useState<Banner[]>([]);
   const capabilities = getUserCapabilities(userRole);
 
   // ✅ Correct hooks — all hitting /api/banners/*
@@ -80,34 +80,36 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
   const deleteBannerApi = useDeleteBanner();
   const createMediaApi  = useCreateMedia();   // only used to register the uploaded file in /media
 
+  // ✅ Wrap loadBanners in useCallback
+  const { execute: executeGetBanners } = getBannersApi;
+  const loadBanners = useCallback(async () => {
+    try {
+      await executeGetBanners({ limit: 100 });
+    } catch (e) {
+      console.error('Error loading banners:', e);
+    }
+  }, [executeGetBanners]);
+
   useEffect(() => {
     loadBanners();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadBanners]);
 
-  // ✅ getBannersApi.data now has the correct banner shape
-  useEffect(() => {
+  // ✅ Remove the useState and useEffect for banners entirely
+  // The deduplication and sorting is derived directly from getBannersApi.data
+  const banners: Banner[] = (() => {
     const data = getBannersApi.data;
-    if (!data) { setBanners([]); return; }
-
+    if (!data) return [];
+    
     let arr: Banner[] = [];
     if (typeof data === 'object' && 'data' in data && Array.isArray((data as { data: unknown }).data)) {
       arr = (data as { data: Banner[] }).data;
     } else if (Array.isArray(data)) {
       arr = data as Banner[];
     }
-
+    
     const unique = Array.from(new Map(arr.map(b => [b.banner_id, b])).values());
-    setBanners([...unique].sort((a, b) => a.order_index - b.order_index));
-  }, [getBannersApi.data]);
-
-  const loadBanners = async () => {
-    try {
-      await getBannersApi.execute({ limit: 100 });
-    } catch (e) {
-      console.error('Error loading banners:', e);
-    }
-  };
+    return [...unique].sort((a, b) => a.order_index - b.order_index);
+  })();
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -169,26 +171,21 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
       if (modalMode === 'edit' && selectedBanner && formData.image_path === selectedBanner.media?.file_path) {
         mediaId = selectedBanner.image_media_id;
       } else {
-        // ✅ Step 1: Register the uploaded file as a media record
+        // ✅ Register the uploaded file as a media record
         const mediaResponse = await createMediaApi.execute({
           file_path: formData.image_path,
           media_type: 'image',
           caption: formData.title || null,
         });
 
-        if (
-          mediaResponse?.data &&
-          typeof mediaResponse.data === 'object' &&
-          'media_id' in mediaResponse.data
-        ) {
-          mediaId = (mediaResponse.data as { media_id: number }).media_id;
-        }
+        // ✅ Fix media ID extraction
+        const mediaData = mediaResponse?.data as { media_id?: number } | null;
+        mediaId = mediaData?.media_id ?? null;
       }
 
       if (!mediaId) throw new Error('Failed to create or find media entry');
 
       if (modalMode === 'create') {
-        // ✅ Step 2a: Create the banner with the media ID
         await createBannerApi.execute({
           title: formData.title || null,
           description: formData.description || null,
@@ -198,14 +195,28 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
           active: formData.active,
         });
       } else if (modalMode === 'edit' && selectedBanner) {
-        // ✅ Step 2b: Update the banner
-        await updateBannerApi.execute(selectedBanner.banner_id, {
-          title: formData.title || null,
-          description: formData.description || null,
-          image_media_id: mediaId,
-          link_url: formData.link_url || null,
-          active: formData.active,
-        });
+        // ✅ Add no-op guard on edit
+        const changes: Partial<{
+          title: string | null;
+          description: string | null;
+          image_media_id: number;
+          link_url: string | null;
+          active: boolean;
+        }> = {};
+
+        if ((formData.title || null) !== selectedBanner.title) changes.title = formData.title || null;
+        if ((formData.description || null) !== selectedBanner.description) changes.description = formData.description || null;
+        if ((formData.link_url || null) !== selectedBanner.link_url) changes.link_url = formData.link_url || null;
+        if (formData.active !== selectedBanner.active) changes.active = formData.active;
+        if (mediaId !== selectedBanner.image_media_id) changes.image_media_id = mediaId!;
+
+        // Skip API call if nothing changed
+        if (Object.keys(changes).length === 0) {
+          setIsModalOpen(false);
+          return;
+        }
+
+        await updateBannerApi.execute(selectedBanner.banner_id, changes);
       }
 
       setIsModalOpen(false);
@@ -221,7 +232,6 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
   const handleDelete = async (bannerId: number) => {
     if (!confirm('Are you sure you want to delete this banner?')) return;
     try {
-      // ✅ DELETE /api/banners/:id — backend handles media cleanup too
       await deleteBannerApi.execute(bannerId);
       loadBanners();
     } catch (e) {
@@ -240,14 +250,18 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
     }
   };
 
-  const handleReorder = (newOrder: Banner[]) => setBanners(newOrder);
+  const handleReorder = (newOrder: Banner[]) => setReorderItems(newOrder);
 
+  // ✅ Replace saveOrder parallel hook calls with direct apiRequest
   const saveOrder = async () => {
     try {
       setUploadProgress('Saving order...');
       await Promise.all(
-        banners.map((banner, index) =>
-          updateBannerApi.execute(banner.banner_id, { order_index: index })
+        reorderItems.map((banner, index) =>
+          apiRequest(`/banners/${banner.banner_id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ order_index: index }),
+          })
         )
       );
       setIsReordering(false);
@@ -304,7 +318,7 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
               <>
                 <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
                   <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-                    onClick={() => setIsReordering(true)}
+                    onClick={() => { setReorderItems(filteredBanners); setIsReordering(true); }}
                     className="flex items-center space-x-2 px-4 py-2 bg-white/60 backdrop-blur-sm border border-emerald-200/50 hover:bg-emerald-50/50 text-emerald-700 rounded-lg font-semibold transition-all duration-200"
                   >
                     <GripVertical size={16} /><span>Reorder</span>
@@ -379,8 +393,8 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
             )}
           </div>
         ) : isReordering ? (
-          <Reorder.Group axis="y" values={filteredBanners} onReorder={handleReorder} className="space-y-4">
-            {filteredBanners.map((banner, index) => (
+          <Reorder.Group axis="y" values={reorderItems} onReorder={handleReorder} className="space-y-4">
+            {reorderItems.map((banner, index) => (
               <Reorder.Item key={bannerKey(banner, index)} value={banner}
                 className="bg-white/60 backdrop-blur-sm border border-emerald-200/30 rounded-xl p-4 hover:shadow-lg transition-shadow cursor-move"
               >
@@ -395,7 +409,7 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
                   </div>
                   <div className="flex-1">
                     <h3 className="text-lg font-semibold text-gray-800">{banner.title || 'Untitled Banner'}</h3>
-                    <p className="text-sm text-gray-500">Order: {banner.order_index + 1} • {banner.active ? 'Active' : 'Inactive'}</p>
+                    <p className="text-sm text-gray-500">Order: {index + 1} • {banner.active ? 'Active' : 'Inactive'}</p>
                   </div>
                 </div>
               </Reorder.Item>

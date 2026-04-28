@@ -22,7 +22,7 @@ export const userRoutes = new Elysia()
   }))
 
   // Public route: Login
-  .post('/users/login', async ({ body, jwt }) => {
+  .post('/users/login', async ({ body, jwt, request }) => {
     try {
       console.log('[LOGIN] Starting login attempt for username:', body.username)
       const validated = LoginSchema.parse(body)
@@ -52,10 +52,17 @@ export const userRoutes = new Elysia()
       // Verify password
       const isValidPassword = await bcrypt.compare(validated.password, user.password_hash)
 
-      if (!isValidPassword) {
-        console.log('[LOGIN] Invalid password')
-        throwAuthenticationError('Invalid username or password')
-      }
+if (!isValidPassword) {
+  try {
+    await auditHelpers.logLogin(user.user_id, false, { username: validated.username }, {
+      ip_address: request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip') ?? undefined,
+      user_agent: request.headers.get('user-agent') ?? undefined,
+    })
+  } catch (auditErr) {
+    console.error('[AUDIT] Failed to log failed login:', auditErr)
+  }
+  throwAuthenticationError('Invalid username or password')
+}
 
       console.log('[LOGIN] Password valid, updating last login...')
       // Update last login
@@ -75,7 +82,10 @@ export const userRoutes = new Elysia()
       console.log('[LOGIN] Token generated successfully')
 
       // Log successful login with the generated token
-      await auditHelpers.logLogin(user.user_id, true, { username: validated.username })
+       await auditHelpers.logLogin(user.user_id, true, { username: validated.username }, {
+    ip_address: request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip') ?? undefined,
+    user_agent: request.headers.get('user-agent') ?? undefined,
+  })
 
       console.log('[LOGIN] Login successful for user:', user.username)
       return successResponse({
@@ -436,6 +446,8 @@ export const userRoutes = new Elysia()
         target_username: existingUser!.username
       }
     )
+
+    
 
     return successResponse(null, 'Password reset successfully')
   }, {

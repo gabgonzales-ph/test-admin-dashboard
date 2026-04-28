@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   FolderTree,
@@ -101,18 +101,19 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
   const updateCategoryApi = useUpdateCategory();
   const deleteCategoryApi = useDeleteCategory();
 
-  useEffect(() => {
-    fetchCategories();
-  }, []);
-
-  const fetchCategories = async () => {
+  // Optimized fetch function
+  const fetchCategories = useCallback(async () => {
     const response = await getCategoriesTreeApi.execute();
     if (response?.data && Array.isArray(response.data)) {
-      setCategories(response.data);
+      setCategories(response.data as Category[]);
     } else {
       setCategories([]);
     }
-  };
+  }, [getCategoriesTreeApi.execute]);
+
+  useEffect(() => {
+    fetchCategories();
+  }, [fetchCategories]);
 
   const toggleExpand = (categoryId: number) => {
     setExpandedCategories((prev) => {
@@ -258,14 +259,14 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
         </motion.div>
 
         {/* Children */}
-        {expandedCategories.has(category.category_id) && category.children?.length! > 0 && (
+        {expandedCategories.has(category.category_id) && category.children && category.children.length > 0 && (
           <motion.div
             className="w-full"
             initial="hidden"
             animate="visible"
             variants={listContainer}
           >
-            {renderCategoryTree(category.children!, level + 1)}
+            {renderCategoryTree(category.children, level + 1)}
           </motion.div>
         )}
       </div>
@@ -363,7 +364,6 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
         ) : viewMode === 'tree' ? (
           <CategoryTreeVisualization />
         ) : (
-          // FIX: Wrap root list in motion.div with initial/animate to propagate variants
           <motion.div
             className="w-full"
             initial="hidden"
@@ -507,7 +507,7 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
                 <h3 className="text-xl font-bold text-gray-800">Confirm Deletion</h3>
                 <p className="text-gray-600 mt-2 mb-4">
                   Are you sure you want to delete the category &quot;{categoryToDelete.name}&quot;?
-                  {categoryToDelete.children?.length ? (
+                  {categoryToDelete.children && categoryToDelete.children.length > 0 ? (
                     <span className="block font-semibold text-red-500 mt-2">This will also affect its {categoryToDelete.children.length} children.</span>
                   ) : ' This action cannot be undone.'}
                 </p>

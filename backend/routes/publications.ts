@@ -7,9 +7,10 @@ import { CreatePublicationSchema, UpdatePublicationSchema } from '@/backend/sche
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 
-// FIX: Use public URL instead of signed URL so PDFs are accessible
-// without the CMS server running. Make the 'vacancies' bucket public
-// in Supabase Dashboard → Storage → vacancies → Make Public.
+/**
+ * Retrieves a public URL for the given file path from the 'vacancies' bucket.
+ * Ensure the bucket is set to 'Public' in the Supabase Dashboard.
+ */
 function getPublicUrl(filePath: string): string | null {
   if (!filePath) return null
   const { data } = authenticatedSupabase.storage
@@ -20,6 +21,7 @@ function getPublicUrl(filePath: string): string | null {
 
 export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
+  // ─── List Publications ─────────────────────────────────────────────────────
   .get('/', async ({ query }) => {
     const page   = parseInt(query.page   as string) || 1
     const limit  = parseInt(query.limit  as string) || 10
@@ -59,7 +61,6 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     const { data, error } = await dataQuery
     if (error) throw new Error('Failed to fetch publications')
 
-    // FIX: getPublicUrl is synchronous — no Promise.all needed
     const enriched = (data || []).map(pub => ({
       ...pub,
       pdf_url: getPublicUrl(pub.file_path),
@@ -73,6 +74,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     })
   })
 
+  // ─── Get Single Publication ────────────────────────────────────────────────
   .get('/:id', async ({ params }) => {
     const id = parseInt(params.id)
 
@@ -91,6 +93,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
   .use(authMiddleware)
 
+  // ─── Create Publication ────────────────────────────────────────────────────
   .post('/', async ({ body, user }) => {
     const validated = CreatePublicationSchema.parse(body)
 
@@ -111,7 +114,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
       throw new Error('Failed to create publication')
     }
 
-    await auditHelpers.logFileUpload(user.userId, 'pdf', validated.file_path)
+    await auditHelpers.logFileUpload(user.userId, 'pdf', validated.file_path, data.publication_id)
     await auditHelpers.logUserAction(user.userId, 'CREATE', 'publication', data.publication_id, {
       created_by: user.userId,
       title:      validated.title,
@@ -125,6 +128,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     })
   })
 
+  // ─── Update Publication ────────────────────────────────────────────────────
   .patch('/:id', async ({ params, body, user }) => {
     const id        = parseInt(params.id)
     const validated = UpdatePublicationSchema.parse(body)
@@ -137,17 +141,11 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (fetchError || !existing) throwNotFoundError('Publication')
 
-    // Delete old file from storage if replaced
-    if (validated.file_path && validated.file_path !== existing!.file_path) {
-      await authenticatedSupabase.storage
-        .from('vacancies') // FIX: was 'documents', publications use 'vacancies' bucket
-        .remove([existing!.file_path])
-    }
-
     const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
     if (validated.title)     updateData.title     = validated.title
     if (validated.file_path) updateData.file_path = validated.file_path
 
+    // 1. Update Database first to ensure data integrity
     const { data, error } = await authenticatedSupabase
       .from('publications')
       .update(updateData)
@@ -156,6 +154,18 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
       .single()
 
     if (error || !data) throw new Error('Failed to update publication')
+
+    // 2. Storage management & Auditing: Only remove old file if the path has changed
+    if (validated.file_path && validated.file_path !== existing!.file_path) {
+      // Remove old file
+      await authenticatedSupabase.storage
+        .from('vacancies')
+        .remove([existing!.file_path])
+
+      // Audit both actions
+      await auditHelpers.logFileUpload(user.userId, 'pdf', validated.file_path, id)
+      await auditHelpers.logFileDelete(user.userId, 'pdf', existing!.file_path, id)
+    }
 
     await auditHelpers.logUserAction(user.userId, 'UPDATE', 'publication', id, {
       updated_by: user.userId,
@@ -173,6 +183,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
   .use(requireAdminOrPublisher())
 
+  // ─── Delete Single Publication ─────────────────────────────────────────────
   .delete('/:id', async ({ params, user }) => {
     const id = parseInt(params.id)
 
@@ -184,10 +195,12 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (fetchError || !existing) throwNotFoundError('Publication')
 
+    // Remove from storage
     await authenticatedSupabase.storage
-      .from('vacancies') // FIX: was 'documents'
+      .from('vacancies')
       .remove([existing!.file_path])
 
+    // Delete from database
     const { error } = await authenticatedSupabase
       .from('publications')
       .delete()
@@ -195,7 +208,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (error) throw new Error('Failed to delete publication')
 
-    await auditHelpers.logFileDelete(user.userId, 'pdf', existing!.file_path)
+    await auditHelpers.logFileDelete(user.userId, 'pdf', existing!.file_path, existing!.publication_id)
     await auditHelpers.logUserAction(user.userId, 'DELETE', 'publication', id, {
       deleted_by: user.userId,
       title:      existing!.title,
@@ -209,6 +222,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
   .use(requireAdmin())
 
+  // ─── Bulk Delete Publications ──────────────────────────────────────────────
   .delete('/bulk', async ({ body, user }) => {
     const { publication_ids } = body as { publication_ids: number[] }
 
@@ -216,17 +230,27 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
       throwValidationError('publication_ids must be a non-empty array')
     }
 
+    // Fetch records first to get file paths for storage cleanup and auditing
     const { data: records } = await authenticatedSupabase
       .from('publications')
-      .select('file_path')
+      .select('publication_id, file_path')
       .in('publication_id', publication_ids)
 
     if (records && records.length > 0) {
+      // Cleanup storage
       await authenticatedSupabase.storage
-        .from('vacancies') // FIX: was 'documents'
+        .from('vacancies')
         .remove(records.map(r => r.file_path))
+
+      // Audit each file deletion individually
+      await Promise.all(
+        records.map((r) =>
+          auditHelpers.logFileDelete(user.userId, 'pdf', r.file_path, r.publication_id)
+        )
+      )
     }
 
+    // Delete from database
     const { error } = await authenticatedSupabase
       .from('publications')
       .delete()

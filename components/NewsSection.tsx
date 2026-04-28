@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import {
@@ -119,26 +119,29 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
   const getCategoriesApi   = useGetCategories();
   const createMediaApi     = useCreateMedia();
 
-  useEffect(() => {
-    loadArticles();
-    loadCategories();
-  }, []);
+  const { execute: executeGetArticles }   = getArticlesApi;
+  const { execute: executeGetCategories } = getCategoriesApi;
 
-  const loadArticles = async () => {
+  const loadArticles = useCallback(async () => {
     try {
-      await getArticlesApi.execute({ limit: 100 });
+      await executeGetArticles({ limit: 100 });
     } catch (error) {
       console.error('Error loading articles:', error);
     }
-  };
+  }, [executeGetArticles]);
 
-  const loadCategories = async () => {
+  const loadCategories = useCallback(async () => {
     try {
-      await getCategoriesApi.execute({ limit: 100 });
+      await executeGetCategories({ limit: 100 });
     } catch (error) {
       console.error('Error loading categories:', error);
     }
-  };
+  }, [executeGetCategories]);
+
+  useEffect(() => {
+    loadArticles();
+    loadCategories();
+  }, [loadArticles, loadCategories]);
 
   const handleDelete = async (articleId: number) => {
     if (confirm('Are you sure you want to delete this article?')) {
@@ -242,13 +245,10 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
           media_type: 'image',
           caption: formData.title || 'Article image',
         });
-        if (mediaResponse && typeof mediaResponse === 'object') {
-          if ('media_id' in mediaResponse) {
-            mediaId = (mediaResponse as { media_id: number }).media_id;
-          } else if ('data' in mediaResponse && mediaResponse.data && typeof mediaResponse.data === 'object' && 'media_id' in mediaResponse.data) {
-            mediaId = (mediaResponse.data as { media_id: number }).media_id;
-          }
-        }
+        
+        // apiRequest always returns { data: T } shape via useApi
+        const mediaData = mediaResponse?.data as { media_id?: number } | null;
+        mediaId = mediaData?.media_id ?? null;
       }
 
       if (newImagePath && !mediaId) throw new Error('Failed to create or find media entry for the new image');
@@ -267,7 +267,20 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
         const res = await createArticleApi.execute(apiData);
         success = !!res;
       } else if (modalMode === 'edit' && selectedArticle) {
-        const res = await updateArticleApi.execute(selectedArticle.article_id, apiData);
+        const changes: Record<string, unknown> = {};
+        if (formData.title !== selectedArticle.title) changes.title = formData.title;
+        if (formData.slug !== selectedArticle.slug) changes.slug = formData.slug;
+        if (formData.excerpt !== (selectedArticle.excerpt ?? '')) changes.excerpt = formData.excerpt || null;
+        if (formData.body !== (selectedArticle.body ?? '')) changes.body = formData.body || null;
+        if (formData.category_id !== selectedArticle.category_id) changes.category_id = formData.category_id;
+        if (mediaId !== selectedArticle.featured_media_id) changes.featured_media_id = mediaId;
+
+        if (Object.keys(changes).length === 0) {
+          setIsModalOpen(false);
+          return;
+        }
+
+        const res = await updateArticleApi.execute(selectedArticle.article_id, changes);
         success = !!res;
       }
 
@@ -287,14 +300,12 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
   const articles: Article[] = (() => {
     const data = getArticlesApi.data;
     if (!data) return [];
-    let parsed: Article[] = [];
-    if (Array.isArray(data)) {
-      parsed = data as Article[];
-    } else if (typeof data === 'object') {
-      if ('data' in data && Array.isArray(data.data)) parsed = data.data as Article[];
-      else if ('articles' in data && Array.isArray((data as any).articles)) parsed = (data as any).articles as Article[];
-    }
-    return parsed.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    if (Array.isArray(data)) return (data as Article[])
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    if (typeof data === 'object' && 'data' in data && Array.isArray(data.data))
+      return (data.data as Article[])
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return [];
   })();
 
   const categories: Category[] = (() => {
@@ -399,7 +410,6 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
             )}
           </div>
         ) : (
-          // FIX: stagger container propagates variants to children
           <motion.div
             className={viewMode === "grid" ? "grid grid-cols-1 lg:grid-cols-2 gap-6" : "space-y-4"}
             initial="hidden"
