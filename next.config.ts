@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+    
+  serverExternalPackages: ['elysia', '@elysiajs/jwt', '@elysiajs/cors', '@elysiajs/bearer', '@elysiajs/static'],
+  
+
   turbopack: {
     resolveAlias: {
       fs: {},

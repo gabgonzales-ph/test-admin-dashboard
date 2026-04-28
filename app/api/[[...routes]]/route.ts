@@ -1,6 +1,9 @@
 import { cookies } from 'next/headers';
 import { app } from '@/backend/elysia'; // Bun runtime can handle this cleanly
 
+export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+
 export async function handleRequest(request: Request) {
   try {
     const url = new URL(request.url);
