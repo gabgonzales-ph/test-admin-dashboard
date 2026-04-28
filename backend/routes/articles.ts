@@ -273,6 +273,11 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
 
   // Create new article
   .post('/', async ({ body, user }) => {
+    // Guard clause to satisfy TypeScript
+    if (!user) {
+      throw new Error('Unauthorized: User not found')
+    }
+
     const validated = CreateArticleSchema.parse(body)
 
     // Check if slug already exists
@@ -294,7 +299,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
         excerpt: validated.excerpt,
         body: validated.body,
         featured_media_id: validated.featured_media_id,
-        author_id: user.userId,
+        author_id: user.userId, // Error solved!
         category_id: validated.category_id,
         status: 'draft',
         created_at: new Date().toISOString(),
@@ -347,6 +352,11 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
 
   // Update article
   .patch('/:id', async ({ params, body, user }) => {
+    // Guard clause
+    if (!user) {
+      throw new Error('Unauthorized: User not found')
+    }
+
     const articleId = parseInt(params.id)
     const validated = UpdateArticleSchema.parse(body)
 
@@ -433,6 +443,11 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
 
   // Update article status - admin and publisher only
   .patch('/:id/status', async ({ params, body, user }) => {
+    // Guard clause
+    if (!user) {
+      throw new Error('Unauthorized: User not found')
+    }
+
     const articleId = parseInt(params.id)
     const { status } = body as { status: ArticleStatus }
 
@@ -507,6 +522,11 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
   })
 
 .delete('/:id', async ({ params, user }) => {
+  // Guard clause
+  if (!user) {
+    throw new Error('Unauthorized: User not found')
+  }
+
   const articleId = parseInt(params.id)
 
   const { data: existingArticle, error: fetchError } = await authenticatedSupabase

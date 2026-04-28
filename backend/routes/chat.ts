@@ -15,7 +15,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   // FAQ PUBLIC ROUTES
   // ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──
 
-  // GET /api/chat/faqs
   .get('/faqs', async ({ query }) => {
     const service_id  = query.service_id  ? parseInt(query.service_id  as string) : null
     const category_id = query.category_id ? parseInt(query.category_id as string) : null
@@ -30,7 +29,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     return successResponse(data ?? [])
   })
 
-  // GET /api/chat/faqs/:id
   .get('/faqs/:id', async ({ params }) => {
     const { data, error } = await supabase
       .from('faqs')
@@ -48,7 +46,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   // SERVICE PUBLIC ROUTES
   // ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──
 
-  // GET /api/chat/services
   .get('/services', async ({ query }) => {
     const search = query.search as string | undefined
 
@@ -61,7 +58,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     return successResponse(data ?? [])
   })
 
-  // GET /api/chat/services/:id
   .get('/services/:id', async ({ params }) => {
     const { data, error } = await supabase
       .from('services')
@@ -75,7 +71,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     params: t.Object({ id: t.String() })
   })
 
-  // GET /api/chat/services/slug/:slug
   .get('/services/slug/:slug', async ({ params }) => {
     const { data, error } = await supabase
       .from('services')
@@ -98,8 +93,10 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
   // ── FAQ MUTATIONS ────────────────────────────
 
-  // POST /api/chat/faqs
   .post('/faqs', async ({ body, user }) => {
+    // 1. Guard Clause
+    if (!user) throw new Error('Unauthorized: User not found')
+
     const validated = CreateFAQSchema.parse(body)
 
     const { data, error } = await authenticatedSupabase
@@ -117,8 +114,9 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (error || !data) throw new Error('Failed to create FAQ')
 
-    await auditHelpers.logUserAction(user.userId, 'CREATE', 'faq', data.faq_id, {
-      created_by: user.userId,
+    // 2. Use ! after await
+    await auditHelpers.logUserAction(user!.userId, 'CREATE', 'faq', data.faq_id, {
+      created_by: user!.userId,
       question:   validated.question,
     })
 
@@ -132,8 +130,9 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     })
   })
 
-  // PUT /api/chat/faqs/:id
   .put('/faqs/:id', async ({ params, body, user }) => {
+    if (!user) throw new Error('Unauthorized: User not found')
+
     const faqId    = parseInt(params.id)
     const validated = UpdateFAQSchema.parse(body)
 
@@ -151,8 +150,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (error || !data) throw new Error('Failed to update FAQ')
 
-    await auditHelpers.logUserAction(user.userId, 'UPDATE', 'faq', faqId, {
-      updated_by: user.userId,
+    await auditHelpers.logUserAction(user!.userId, 'UPDATE', 'faq', faqId, {
+      updated_by: user!.userId,
       changes:    validated,
     })
 
@@ -167,8 +166,9 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     })
   })
 
-  // DELETE /api/chat/faqs/:id
   .delete('/faqs/:id', async ({ params, user }) => {
+    if (!user) throw new Error('Unauthorized: User not found')
+
     const faqId = parseInt(params.id)
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
@@ -181,8 +181,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (error) throw new Error('Failed to delete FAQ')
 
-    await auditHelpers.logUserAction(user.userId, 'DELETE', 'faq', faqId, {
-      deleted_by: user.userId,
+    await auditHelpers.logUserAction(user!.userId, 'DELETE', 'faq', faqId, {
+      deleted_by: user!.userId,
       question:   existing!.question,
     })
 
@@ -193,11 +193,11 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
   // ── SERVICE MUTATIONS ────────────────────────
 
-  // POST /api/chat/services
   .post('/services', async ({ body, user }) => {
+    if (!user) throw new Error('Unauthorized: User not found')
+
     const validated = CreateServiceSchema.parse(body)
 
-    // Check slug uniqueness
     const { data: slugExists } = await authenticatedSupabase
       .from('services').select('service_id').eq('slug', validated.slug)
 
@@ -212,8 +212,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (error || !data) throw new Error('Failed to create service')
 
-    await auditHelpers.logUserAction(user.userId, 'CREATE', 'service', data.service_id, {
-      created_by: user.userId,
+    await auditHelpers.logUserAction(user!.userId, 'CREATE', 'service', data.service_id, {
+      created_by: user!.userId,
       name:       validated.name,
       slug:       validated.slug,
     })
@@ -231,8 +231,9 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     })
   })
 
-  // PUT /api/chat/services/:id
   .put('/services/:id', async ({ params, body, user }) => {
+    if (!user) throw new Error('Unauthorized: User not found')
+
     const serviceId = parseInt(params.id)
     const validated  = UpdateServiceSchema.parse(body)
 
@@ -241,7 +242,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (fetchError || !existing) throwNotFoundError('Service')
 
-    // Check slug uniqueness if slug is being changed
     if (validated.slug && validated.slug !== existing!.slug) {
       const { data: slugExists } = await authenticatedSupabase
         .from('services').select('service_id').eq('slug', validated.slug)
@@ -259,8 +259,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (error || !data) throw new Error('Failed to update service')
 
-    await auditHelpers.logUserAction(user.userId, 'UPDATE', 'service', serviceId, {
-      updated_by: user.userId,
+    await auditHelpers.logUserAction(user!.userId, 'UPDATE', 'service', serviceId, {
+      updated_by: user!.userId,
       changes:    validated,
     })
 
@@ -278,8 +278,9 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     })
   })
 
-  // DELETE /api/chat/services/:id
   .delete('/services/:id', async ({ params, user }) => {
+    if (!user) throw new Error('Unauthorized: User not found')
+
     const serviceId = parseInt(params.id)
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
@@ -292,8 +293,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
 
     if (error) throw new Error('Failed to delete service')
 
-    await auditHelpers.logUserAction(user.userId, 'DELETE', 'service', serviceId, {
-      deleted_by: user.userId,
+    await auditHelpers.logUserAction(user!.userId, 'DELETE', 'service', serviceId, {
+      deleted_by: user!.userId,
       name:       existing!.name,
       slug:       existing!.slug,
     })

@@ -19,10 +19,21 @@ async function apiFetch<T>(
     ...options,
   });
   const json = await res.json();
+  
   if (!res.ok || !json.success) {
-    throw { error: { message: json?.error?.message ?? 'Request failed' } };
+    // Adding success: false to match the expected ApiResponse structure on failure
+    throw { 
+      success: false, 
+      error: { message: json?.error?.message ?? 'Request failed' } 
+    };
   }
-  return { data: json.data, pagination: json.meta?.pagination ?? null };
+
+  // Adding success: true to satisfy the ApiResponse<T> type requirement
+  return { 
+    success: true, 
+    data: json.data, 
+    pagination: json.meta?.pagination ?? null 
+  };
 }
 
 // ── GET /api/chat/faqs ──────────────────────────────────────────────────────

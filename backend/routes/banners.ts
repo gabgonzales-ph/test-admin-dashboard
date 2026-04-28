@@ -154,6 +154,11 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Create new banner
   .post('/', async ({ body, user }) => {
+    // Guard clause for TypeScript
+    if (!user) {
+      throw new Error('Unauthorized: User not found')
+    }
+
     const validated = CreateBannerSchema.parse(body)
 
     // Verify that image_media_id exists
@@ -223,6 +228,11 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Update banner
   .patch('/:id', async ({ params, body, user }) => {
+    // Guard clause for TypeScript
+    if (!user) {
+      throw new Error('Unauthorized: User not found')
+    }
+
     const bannerId = parseInt(params.id)
     const validated = UpdateBannerSchema.parse(body)
 
@@ -312,6 +322,11 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Delete banner
   .delete('/:id', async ({ params, user }) => {
+    // Guard clause for TypeScript
+    if (!user) {
+      throw new Error('Unauthorized: User not found')
+    }
+
     const bannerId = parseInt(params.id)
 
     const { data: existingBanner, error: fetchError } = await authenticatedSupabase
@@ -334,50 +349,49 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throw new Error('Failed to delete banner record')
     }
 
-    // ✅ FIX 2: Clean up media only after banner is confirmed deleted
-    if (existingBanner.image_media_id) {
-      const { data: media } = await authenticatedSupabase
-        .from('media')
-        .select('file_path')
-        .eq('media_id', existingBanner.image_media_id)
-        .single()
+  // ✅ FIX 2: Clean up media only after banner is confirmed deleted
+  // Use '!' to tell TypeScript existingBanner is not null
+  if (existingBanner!.image_media_id) { 
+    const { data: media } = await authenticatedSupabase
+      .from('media')
+      .select('file_path')
+      .eq('media_id', existingBanner!.image_media_id) // Add '!' here too
+      .single()
 
-      if (media?.file_path) {
-        try {
-          // Extract the path from the full signed URL to delete from storage
-          const url = new URL(media.file_path)
-          const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
+    if (media?.file_path) {
+      try {
+        const url = new URL(media.file_path)
+        const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
 
-          if (pathToDelete) {
-            await authenticatedSupabase.storage.from('media').remove([pathToDelete])
-          }
-        } catch (e) {
-          console.error('Could not parse URL or delete from storage:', e)
+        if (pathToDelete) {
+          await authenticatedSupabase.storage.from('media').remove([pathToDelete])
         }
-
-        // Delete the record from the media table
-        await authenticatedSupabase
-          .from('media')
-          .delete()
-          .eq('media_id', existingBanner.image_media_id)
+      } catch (e) {
+        console.error('Could not parse URL or delete from storage:', e)
       }
+
+      await authenticatedSupabase
+        .from('media')
+        .delete()
+        .eq('media_id', existingBanner!.image_media_id) // Add '!' here too
     }
+  }
 
-    // Log audit action
-    await auditHelpers.logUserAction(
-      user.userId,
-      'DELETE',
-      'banner',
-      bannerId,
-      {
-        deleted_by: user.userId,
-        title: existingBanner.title
-      }
-    )
+  // Log audit action
+  await auditHelpers.logUserAction(
+    user.userId,
+    'DELETE',
+    'banner',
+    bannerId,
+    {
+      deleted_by: user.userId,
+      title: existingBanner!.title // Add '!' here too
+    }
+  )
 
-    return successResponse(null, 'Banner deleted successfully')
-  }, {
-    params: t.Object({
-      id: t.String()
-    })
+  return successResponse(null, 'Banner deleted successfully')
+}, {
+  params: t.Object({
+    id: t.String()
   })
+})

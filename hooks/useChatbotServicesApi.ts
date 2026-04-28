@@ -22,7 +22,7 @@ async function apiFetch<T>(
   if (!res.ok || !json.success) {
     throw { error: { message: json?.error?.message ?? 'Request failed' } };
   }
-  return { data: json.data, pagination: json.meta?.pagination ?? null };
+return { success: true, data: json.data, pagination: json.meta?.pagination ?? null };
 }
 
 // ── GET /api/chat/services ──────────────────────────────────────────────────
