@@ -1,5 +1,9 @@
+import { supabase } from '@/backend/config/database'
 import { z } from 'zod'
 
+/**
+ * Valid categories for disclosure documents.
+ */
 export const DISCLOSURE_CATEGORIES = [
   'city-ordinance',
   'city-resolution',
@@ -8,31 +12,55 @@ export const DISCLOSURE_CATEGORIES = [
   'financial-aid',
 ] as const
 
-export type DisclosureCategory = typeof DISCLOSURE_CATEGORIES[number]
+/**
+ * Maps frontend categories to their respective Supabase storage folders.
+ */
+export const CATEGORY_FOLDER_MAP: Record<string, string> = {
+  'city-ordinance': 'ordinances',
+  'city-resolution': 'resolutions',
+  'executive-order': 'executive_orders',
+  'bids-awards': 'bids_awards',
+  'financial-aid': 'financial_aid',
+}
 
-export const DisclosureDocumentSchema = z.object({
-  document_id:  z.number(),
-  category:     z.enum(DISCLOSURE_CATEGORIES),
-  title:        z.string().max(500),
-  date_passed:  z.coerce.date().nullable(),
-  document_path: z.string().nullable(),
-  status:       z.enum(['active', 'repealed']).default('active'),
-  uploaded_by:  z.number().nullable(),
-  created_at:   z.coerce.date(),
-  updated_at:   z.coerce.date(),
-})
-
+/**
+ * Zod Schema for creating a new disclosure document.
+ */
 export const CreateDisclosureDocumentSchema = z.object({
-  category:     z.enum(DISCLOSURE_CATEGORIES),
-  title:        z.string().min(1).max(500),
-  date_passed:  z.coerce.date().nullable(),
-  document_path: z.string().nullable(),
+  category: z.enum(DISCLOSURE_CATEGORIES),
+  title: z.string().min(1, 'Title is required'),
+  date_passed: z.string().refine((date) => !isNaN(Date.parse(date)), {
+    message: 'Invalid date format',
+  }),
+  document_path: z.string().min(1, 'Document path is required'),
+  status: z.enum(['active', 'repealed']).default('active'),
 })
 
-export const UpdateDisclosureDocumentSchema = CreateDisclosureDocumentSchema.partial().extend({
-  status: z.enum(['active', 'repealed']).optional(),
-})
+/**
+ * Zod Schema for updating an existing disclosure document.
+ */
+export const UpdateDisclosureDocumentSchema = CreateDisclosureDocumentSchema.partial()
 
-export type DisclosureDocument       = z.infer<typeof DisclosureDocumentSchema>
-export type CreateDisclosureDocument = z.infer<typeof CreateDisclosureDocumentSchema>
-export type UpdateDisclosureDocument = z.infer<typeof UpdateDisclosureDocumentSchema>
+export async function uploadDisclosureDocument(file: File, category: string) {
+  try {
+    const bucket = 'disclosure'
+    const folder = CATEGORY_FOLDER_MAP[category] || 'others'
+    const fileExt = file.name.split('.').pop()
+    const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`
+    const filePath = `${folder}/${fileName}`
+
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .upload(filePath, file, {
+        cacheControl: '3600',
+        upsert: false,
+      })
+
+    if (error) throw error
+
+    return { success: true, path: data.path }
+  } catch (error: any) {
+    console.error('Upload Error:', error.message)
+    return { success: false, error: error.message }
+  }
+}

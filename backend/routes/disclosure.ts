@@ -3,17 +3,31 @@ import { authenticatedSupabase, supabase } from '@/backend/config/database'
 import { authMiddleware, requireAdmin, requireAdminOrUploader, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
-import { CreateDisclosureDocumentSchema, UpdateDisclosureDocumentSchema, DISCLOSURE_CATEGORIES } from '@/backend/schemas/transparency/disclosure'
+import { 
+  CreateDisclosureDocumentSchema, 
+  UpdateDisclosureDocumentSchema, 
+  DISCLOSURE_CATEGORIES,
+  CATEGORY_FOLDER_MAP 
+} from '@/backend/schemas/transparency/disclosure'
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 
 type DisclosureStatus = 'active' | 'repealed'
 
+function getFolderForCategory(category: string): string {
+  return CATEGORY_FOLDER_MAP[category] ?? category
+}
+
+/**
+ * Generates a public URL for the storage object.
+ */
 function getPublicUrl(filePath: string): string | null {
   if (!filePath) return null
-  const { data } = authenticatedSupabase.storage
-    .from('documents')
+  
+  const { data } = supabase.storage
+    .from('disclosure')
     .getPublicUrl(filePath)
+    
   return data?.publicUrl ?? null
 }
 
@@ -42,7 +56,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     const search   = query.search   as string | undefined
 
     let countQuery = supabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .select('*', { count: 'exact', head: true })
       .eq('status', 'active')
 
@@ -59,7 +73,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     const to   = page * limit - 1
 
     let dataQuery = supabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .select('document_id, category, title, date_passed, document_path, status, created_at')
       .eq('status', 'active')
       .order('date_passed', { ascending: false })
@@ -94,7 +108,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     const search   = query.search   as string | undefined
 
     let countQuery = authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .select('*', { count: 'exact', head: true })
 
     if (user.role === 'uploader') countQuery = countQuery.eq('uploaded_by', user.userId)
@@ -112,7 +126,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     const to   = page * limit - 1
 
     let dataQuery = authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .select(`
         document_id, category, title, date_passed, document_path,
         status, uploaded_by, created_at, updated_at,
@@ -143,7 +157,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     if (isNaN(id)) throwValidationError('Invalid document ID')
 
     const { data, error } = await authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .select(`
         document_id, category, title, date_passed, document_path,
         status, uploaded_by, created_at, updated_at,
@@ -158,7 +172,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
       throw new Error('Access denied.')
     }
 
-    await auditHelpers.logUserAction(user.userId, 'READ', 'disclosure_documents', id)
+    await auditHelpers.logUserAction(user.userId, 'READ', 'disclosure', id)
 
     return successResponse(enrichDocument(data as unknown as Record<string, unknown>))
   }, {
@@ -172,8 +186,14 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
 
     const docData = validation.data!
 
+    if (docData.document_path && docData.category) {
+      const folder = getFolderForCategory(docData.category)
+      const basename = docData.document_path.split('/').pop()!
+      docData.document_path = `${folder}/${basename}`
+    }
+
     const { data, error } = await authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .insert({
         ...docData,
         uploaded_by: user.userId,
@@ -185,7 +205,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
 
     if (error) throw new Error('Failed to create disclosure document')
 
-    await auditHelpers.logUserAction(user.userId, 'CREATE', 'disclosure_documents', data.document_id, {
+    await auditHelpers.logUserAction(user.userId, 'CREATE', 'disclosure', data.document_id, {
       document: docData,
     })
 
@@ -201,8 +221,8 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     if (!validation.success) throwValidationError('Invalid document data', validation.error.issues)
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
-      .from('disclosure_documents')
-      .select('document_id, uploaded_by, document_path')
+      .from('disclosure')
+      .select('document_id, uploaded_by, document_path, category')
       .eq('document_id', id)
       .single()
 
@@ -212,19 +232,25 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
       throw new Error('Access denied.')
     }
 
-    // If document_path is being replaced, delete the old file
+    if (validation.data!.document_path) {
+      const resolvedCategory = validation.data!.category ?? existing!.category
+      const folder   = getFolderForCategory(resolvedCategory)
+      const basename = validation.data!.document_path.split('/').pop()!
+      validation.data!.document_path = `${folder}/${basename}`
+    }
+
     if (
       validation.data!.document_path &&
       existing!.document_path &&
       validation.data!.document_path !== existing!.document_path
     ) {
       await authenticatedSupabase.storage
-        .from('documents')
+        .from('disclosure')
         .remove([existing!.document_path])
     }
 
     const { data, error } = await authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .update({ ...validation.data, updated_at: new Date().toISOString() })
       .eq('document_id', id)
       .select()
@@ -232,7 +258,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
 
     if (error) throw new Error('Failed to update disclosure document')
 
-    await auditHelpers.logUserAction(user.userId, 'UPDATE', 'disclosure_documents', id, {
+    await auditHelpers.logUserAction(user.userId, 'UPDATE', 'disclosure', id, {
       changes: validation.data,
     })
 
@@ -249,28 +275,27 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     if (isNaN(id)) throwValidationError('Invalid document ID')
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .select('document_id, title, document_path')
       .eq('document_id', id)
       .single()
 
     if (fetchError || !existing) throwNotFoundError('Disclosure document')
 
-    // Delete from storage — path stored directly, no URL parsing needed
     if (existing!.document_path) {
       await authenticatedSupabase.storage
-        .from('documents')
+        .from('disclosure')
         .remove([existing!.document_path])
     }
 
     const { error } = await authenticatedSupabase
-      .from('disclosure_documents')
+      .from('disclosure')
       .delete()
       .eq('document_id', id)
 
     if (error) throw new Error('Failed to delete disclosure document')
 
-    await auditHelpers.logUserAction(user.userId, 'DELETE', 'disclosure_documents', id, {
+    await auditHelpers.logUserAction(user.userId, 'DELETE', 'disclosure', id, {
       deleted_document: { title: existing!.title },
     })
 

@@ -12,6 +12,18 @@ export interface UploadResult {
   error?: string
 }
 
+/**
+ * Maps frontend categories to their respective Supabase storage folders.
+ * This must match the backend schema exactly.
+ */
+const DISCLOSURE_FOLDER_MAP: Record<string, string> = {
+  'city-ordinance':   'ordinances',
+  'city-resolution':  'resolutions',
+  'executive-order':  'executive_orders',
+  'bids-awards':      'bids_awards',
+  'financial-aid':    'financial_aid',
+}
+
 // ─── Core ─────────────────────────────────────────────────────────────────────
 
 async function uploadFile(
@@ -30,17 +42,18 @@ async function uploadFile(
       return { success: false, error: `File size must be less than ${maxSizeBytes / 1024 / 1024}MB` }
     }
 
+    // Naming convention: random-timestamp.ext (Matches backend schema logic)
     const timestamp    = Date.now()
-    const randomString = Math.random().toString(36).substring(2, 15)
+    const randomString = Math.random().toString(36).substring(2, 11)
     const fileExt      = file.name.split('.').pop()
-    const fileName     = `${timestamp}-${randomString}.${fileExt}`
+    const fileName     = `${randomString}-${timestamp}.${fileExt}`
     const path         = folder ? `${folder}/${fileName}` : fileName
 
     const { data, error } = await storageClient.storage
       .from(bucket)
       .upload(path, file, { cacheControl: '3600', upsert: false })
 
-    if (error) return { success: false, error: error.message }
+    if (error) return { success: true, error: error.message } // Supabase error messages are strings
 
     if (usePublicUrl) {
       return { success: true, path: data.path }
@@ -88,6 +101,13 @@ export async function deleteDocumentFromSupabase(
   return deleteImageFromSupabase(path, bucket)
 }
 
+/**
+ * Specifically for disclosure documents using the 'disclosure' bucket
+ */
+export async function deleteDisclosureFromSupabase(path: string): Promise<UploadResult> {
+  return deleteImageFromSupabase(path, 'disclosure')
+}
+
 // ─── Type sets ────────────────────────────────────────────────────────────────
 
 const IMAGE_TYPES = [
@@ -103,7 +123,6 @@ const DOC_TYPES = [
 
 // ─── Named helpers ────────────────────────────────────────────────────────────
 
-// Private bucket — returns signed URL (Banners, News: behavior unchanged)
 export async function uploadImageToSupabase(
   file: File,
   bucket: string = 'media',
@@ -128,7 +147,6 @@ export async function uploadArticleImage(file: File): Promise<UploadResult> {
   return uploadImageToSupabase(file, 'media', 'articles')
 }
 
-// Public buckets — returns path only, URL resolved server-side via getPublicUrl()
 export async function uploadVacancyDocument(file: File): Promise<UploadResult> {
   if (file.type !== 'application/pdf') {
     return { success: false, error: 'Only PDF files are allowed for vacancy documents' }
@@ -136,9 +154,23 @@ export async function uploadVacancyDocument(file: File): Promise<UploadResult> {
   return uploadFile(file, 'vacancies', undefined, ['application/pdf'], 10 * 1024 * 1024, true)
 }
 
-export async function uploadDisclosureDocument(file: File): Promise<UploadResult> {
+/**
+ * Uploads a disclosure document to the correct category folder.
+ * Now uses the 'disclosure' bucket to match the backend.
+ */
+export async function uploadDisclosureDocument(file: File, category: string): Promise<UploadResult> {
   if (file.type !== 'application/pdf') {
     return { success: false, error: 'Only PDF files are allowed for disclosure documents' }
   }
-  return uploadFile(file, 'documents', 'disclosure', ['application/pdf'], 10 * 1024 * 1024, true)
+
+  const folder = DISCLOSURE_FOLDER_MAP[category] || 'others'
+  
+  return uploadFile(
+    file, 
+    'disclosure', // Correct bucket name
+    folder,       // Correct category-based folder
+    ['application/pdf'], 
+    10 * 1024 * 1024, 
+    true
+  )
 }

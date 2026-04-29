@@ -50,10 +50,11 @@ export default function Sidebar({
 
   const navigationItems: NavigationItem[] = [
     { id: 'dashboard',     name: 'Dashboard',        icon: Home },
+        { id: 'banners',       name: 'Banners',           icon: LucideImage,   roles: ['admin', 'publisher'] },
+            { id: 'news',          name: 'News',              icon: Newspaper,     roles: ['admin', 'publisher'] },
+
   { id: 'disclosure-portal', name: 'Disclosure Portal', icon: FileText, roles: ['admin', 'uploader']      },
-    { id: 'news',          name: 'News',              icon: Newspaper,     roles: ['admin', 'publisher'] },
     { id: 'publications',  name: 'Publications',      icon: Briefcase,     roles: ['admin', 'publisher'] },
-    { id: 'banners',       name: 'Banners',           icon: LucideImage,   roles: ['admin', 'publisher'] },
     { id: 'chatbot', name: 'Chatbot', icon: Bot, roles: ['admin', 'publisher'] },
     { id: 'categories',    name: 'Categories',        icon: FolderTree,    roles: ['admin', 'publisher'] },
     { id: 'activity-logs', name: 'Activity Logs',     icon: Activity },

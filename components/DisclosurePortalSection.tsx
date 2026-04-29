@@ -50,11 +50,11 @@ const listContainer = {
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface FormData {
-  category:     DisclosureCategory
-  title:        string
-  date_passed:  string
+  category:      DisclosureCategory
+  title:         string
+  date_passed:   string
   document_path: string
-  status:       DisclosureStatus
+  status:        DisclosureStatus
 }
 
 interface DisclosurePortalSectionProps {
@@ -73,20 +73,20 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
   const [search,         setSearch]         = useState('')
 
   // ── Modal
-  const [showModal,     setShowModal]     = useState(false)
-  const [modalMode,     setModalMode]     = useState<'create' | 'edit' | 'view'>('create')
-  const [selected,      setSelected]      = useState<DisclosureDocument | null>(null)
-  const [formData,      setFormData]      = useState<FormData>({
-    category:     'city-ordinance',
-    title:        '',
-    date_passed:  '',
+  const [showModal,      setShowModal]     = useState(false)
+  const [modalMode,      setModalMode]     = useState<'create' | 'edit' | 'view'>('create')
+  const [selected,       setSelected]      = useState<DisclosureDocument | null>(null)
+  const [formData,       setFormData]      = useState<FormData>({
+    category:      'city-ordinance',
+    title:         '',
+    date_passed:   '',
     document_path: '',
-    status:       'active',
+    status:        'active',
   })
 
   // ── Delete confirm
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [toDelete,          setToDelete]          = useState<DisclosureDocument | null>(null)
+  const [toDelete,           setToDelete]           = useState<DisclosureDocument | null>(null)
 
   // ── Upload
   const [uploadProgress,  setUploadProgress]  = useState('')
@@ -128,11 +128,11 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
     setModalMode('create')
     setSelected(null)
     setFormData({
-      category:     activeCategory,
-      title:        '',
-      date_passed:  new Date().toISOString().split('T')[0],
+      category:      activeCategory,
+      title:         '',
+      date_passed:   new Date().toISOString().split('T')[0],
       document_path: '',
-      status:       'active',
+      status:        'active',
     })
     setDocumentFileName('')
     setUploadProgress('')
@@ -143,13 +143,13 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
     setModalMode('edit')
     setSelected(doc)
     setFormData({
-      category:     doc.category,
-      title:        doc.title,
-      date_passed:  doc.date_passed
+      category:      doc.category,
+      title:         doc.title,
+      date_passed:   doc.date_passed
         ? new Date(doc.date_passed).toISOString().split('T')[0]
         : '',
       document_path: doc.document_path ?? '',
-      status:       doc.status,
+      status:        doc.status,
     })
     setDocumentFileName(doc.document_path ? 'Attached File' : '')
     setShowModal(true)
@@ -166,9 +166,12 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
   const handleDocumentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
+    
     setUploadProgress('Uploading...')
     try {
-      const result = await uploadDisclosureDocument(file)
+      // FIX: Passing the current form category so it uploads to the correct folder in the 'disclosure' bucket
+      const result = await uploadDisclosureDocument(file, formData.category)
+      
       if (result.success && result.path) {
         setFormData(prev => ({ ...prev, document_path: result.path! }))
         setDocumentFileName(file.name)
@@ -633,8 +636,7 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
                 {selected.pdf_url && (
                   <div>
                     <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Document</label>
-                    
-                      <a href={selected.pdf_url} target="_blank" rel="noopener noreferrer"
+                    <a href={selected.pdf_url} target="_blank" rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium"
                     >
                       <ExternalLink size={15} />Open PDF
