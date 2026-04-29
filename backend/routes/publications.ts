@@ -18,17 +18,42 @@ function getPublicUrl(filePath: string): string | null {
 export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
   .get('/', async ({ query }) => {
-    const page   = parseInt(query.page   as string) || 1
-    const limit  = parseInt(query.limit  as string) || 10
+    const page  = parseInt(query.page  as string) || 1
+    const limit = parseInt(query.limit as string) || 10
     const search = query.search as string | undefined
     const year   = query.year   as string | undefined
+    const month  = query.month  as string | undefined  // "1"–"12"
 
+    function applyFilters<T extends ReturnType<typeof supabase.from>>(q: T): T {
+      if (search) (q as any).ilike('filename', `%${search}%`)
+      if (year && month) {
+        const y = parseInt(year)
+        const m = parseInt(month)
+        const start = new Date(y, m - 1, 1).toISOString()
+        const end   = new Date(y, m, 1).toISOString()
+        ;(q as any).gte('created_at', start).lt('created_at', end)
+      } else if (year) {
+        ;(q as any)
+          .gte('created_at', `${year}-01-01T00:00:00.000Z`)
+          .lt('created_at',  `${parseInt(year) + 1}-01-01T00:00:00.000Z`)
+      } else if (month) {
+        // month-only across all years: use extract via rpc or filter client-side
+        // Supabase JS v2 doesn't support extract natively; we filter post-fetch below
+      }
+      return q
+    }
+
+    // Count
     let countQuery = supabase
       .from('publications')
       .select('*', { count: 'exact', head: true })
-
-    if (search) countQuery = countQuery.ilike('title', `%${search}%`)
-    if (year) {
+    if (search) countQuery = countQuery.ilike('filename', `%${search}%`)
+    if (year && month) {
+      const y = parseInt(year), m = parseInt(month)
+      countQuery = countQuery
+        .gte('created_at', new Date(y, m - 1, 1).toISOString())
+        .lt('created_at',  new Date(y, m, 1).toISOString())
+    } else if (year) {
       countQuery = countQuery
         .gte('created_at', `${year}-01-01T00:00:00.000Z`)
         .lt('created_at',  `${parseInt(year) + 1}-01-01T00:00:00.000Z`)
@@ -40,21 +65,33 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     const from = (page - 1) * limit
     const to   = page * limit - 1
 
+    // Data
     let dataQuery = supabase
       .from('publications')
-      .select('publication_id, title, file_path, uploaded_by, created_at, updated_at')
+      .select('publication_id, filename, file_path, uploaded_by, created_at, updated_at')
       .order('created_at', { ascending: false })
       .range(from, to)
 
-    if (search) dataQuery = dataQuery.ilike('title', `%${search}%`)
-    if (year) {
+    if (search) dataQuery = dataQuery.ilike('filename', `%${search}%`)
+    if (year && month) {
+      const y = parseInt(year), m = parseInt(month)
+      dataQuery = dataQuery
+        .gte('created_at', new Date(y, m - 1, 1).toISOString())
+        .lt('created_at',  new Date(y, m, 1).toISOString())
+    } else if (year) {
       dataQuery = dataQuery
         .gte('created_at', `${year}-01-01T00:00:00.000Z`)
         .lt('created_at',  `${parseInt(year) + 1}-01-01T00:00:00.000Z`)
     }
 
-    const { data, error } = await dataQuery
+    let { data, error } = await dataQuery
     if (error) throw new Error('Failed to fetch publications')
+
+    // Month-only filter (no year): filter post-fetch since Supabase JS lacks extract()
+    if (!year && month) {
+      const m = parseInt(month)
+      data = (data || []).filter(p => new Date(p.created_at).getMonth() + 1 === m)
+    }
 
     const enriched = (data || []).map(pub => ({
       ...pub,
@@ -71,7 +108,6 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
   .get('/:id', async ({ params }) => {
     const id = parseInt(params.id)
-
     const { data, error } = await supabase
       .from('publications')
       .select('*')
@@ -79,7 +115,6 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
       .single()
 
     if (error || !data) throwNotFoundError('Publication')
-
     return successResponse({ ...data, pdf_url: getPublicUrl(data!.file_path) })
   }, {
     params: t.Object({ id: t.String() })
@@ -94,7 +129,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     const { data, error } = await authenticatedSupabase
       .from('publications')
       .insert({
-        title:       validated.title,
+        filename:    validated.filename,
         file_path:   validated.file_path,
         uploaded_by: user.userId,
         created_at:  new Date().toISOString(),
@@ -111,13 +146,13 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     await auditHelpers.logFileUpload(user.userId, 'pdf', validated.file_path, data.publication_id)
     await auditHelpers.logUserAction(user.userId, 'CREATE', 'publication', data.publication_id, {
       created_by: user.userId,
-      title:      validated.title,
+      filename:   validated.filename,
     })
 
     return successResponse({ ...data, pdf_url: getPublicUrl(data.file_path) }, 'Publication created successfully')
   }, {
     body: t.Object({
-      title:     t.String({ minLength: 1, maxLength: 255 }),
+      filename:  t.String({ minLength: 1, maxLength: 255 }),
       file_path: t.String({ minLength: 1, maxLength: 500 }),
     })
   })
@@ -136,7 +171,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     if (fetchError || !existing) throwNotFoundError('Publication')
 
     const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
-    if (validated.title)     updateData.title     = validated.title
+    if (validated.filename)  updateData.filename  = validated.filename
     if (validated.file_path) updateData.file_path = validated.file_path
 
     const { data, error } = await authenticatedSupabase
@@ -163,7 +198,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
   }, {
     params: t.Object({ id: t.String() }),
     body: t.Object({
-      title:     t.Optional(t.String({ minLength: 1, maxLength: 255 })),
+      filename:  t.Optional(t.String({ minLength: 1, maxLength: 255 })),
       file_path: t.Optional(t.String({ minLength: 1, maxLength: 500 })),
     })
   })
@@ -176,7 +211,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
       .from('publications')
-      .select('publication_id, title, file_path')
+      .select('publication_id, filename, file_path')
       .eq('publication_id', id)
       .single()
 
@@ -194,7 +229,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     await auditHelpers.logFileDelete(user.userId, 'pdf', existing!.file_path, existing!.publication_id)
     await auditHelpers.logUserAction(user.userId, 'DELETE', 'publication', id, {
       deleted_by: user.userId,
-      title:      existing!.title,
+      filename:   existing!.filename,
       file_path:  existing!.file_path,
     })
 

@@ -8,19 +8,21 @@ export function useGetPublications() {
     limit?: number
     search?: string
     year?: string
+    month?: string
   }) => {
     const qs = new URLSearchParams()
     if (params?.page)   qs.append('page',   String(params.page))
     if (params?.limit)  qs.append('limit',  String(params.limit))
     if (params?.search) qs.append('search', params.search)
     if (params?.year)   qs.append('year',   params.year)
+    if (params?.month)  qs.append('month',  params.month)
     return apiRequest(`/publications?${qs.toString()}`)
   }, [])
   return useApi(apiFunction)
 }
 
 export function useCreatePublication() {
-  const apiFunction = useCallback(async (body: { title: string; file_path: string }) => {
+  const apiFunction = useCallback(async (body: { filename: string; file_path: string }) => {
     return apiRequest('/publications', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -30,7 +32,7 @@ export function useCreatePublication() {
 }
 
 export function useUpdatePublication() {
-  const apiFunction = useCallback(async (id: number, body: Partial<{ title: string; file_path: string }>) => {
+  const apiFunction = useCallback(async (id: number, body: Partial<{ filename: string; file_path: string }>) => {
     return apiRequest(`/publications/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
