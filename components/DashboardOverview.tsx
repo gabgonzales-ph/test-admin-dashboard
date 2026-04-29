@@ -18,8 +18,15 @@ import {
   Upload,
 } from "lucide-react";
 import { UserRole } from "@/context/AuthContext";
-import { RoleGate, getUserCapabilities} from "@/components/RoleBasedAccess";
-import { useGetArticlesManage, useGetBannersManage, useGetAuditLogs, useGetUsers, useGetCategories, useGetOrdinances } from "@/hooks";
+import { RoleGate, getUserCapabilities } from "@/components/RoleBasedAccess";
+import {
+  useGetArticlesManage,
+  useGetBannersManage,
+  useGetAuditLogs,
+  useGetUsers,
+  useGetCategories,
+  useGetDisclosureDocuments,
+} from "@/hooks";
 
 // --- TYPES ---
 type StatCardData = {
@@ -41,17 +48,14 @@ interface AuditLog {
   changes: Record<string, unknown> | null;
   ip_address: string | null;
   created_at: string;
-  user?: {
-    username: string;
-  };
+  user?: { username: string };
 }
 
-// Consolidated dashboard stats interface for a single source of truth
 interface DashboardStats {
   total_users: number;
   total_articles: number;
   total_categories: number;
-  total_ordinances: number;
+  total_disclosure_documents: number;
   active_banners: number;
 }
 
@@ -60,7 +64,6 @@ interface DashboardOverviewProps {
   userRole?: UserRole;
 }
 
-// Static map to prevent Tailwind CSS from purging dynamically generated class names
 const colorMap = {
   green:  { bg: "bg-green-100",  text: "text-green-600"  },
   blue:   { bg: "bg-blue-100",   text: "text-blue-600"   },
@@ -71,19 +74,18 @@ const colorMap = {
 
 export default function DashboardOverview({ userRole, setActiveSection }: DashboardOverviewProps) {
   const capabilities = getUserCapabilities(userRole);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  const [auditLogs,      setAuditLogs]      = useState<AuditLog[]>([]);
+  const [currentPage,    setCurrentPage]    = useState(1);
+  const [totalPages,     setTotalPages]     = useState(1);
   const [dashboardStats, setDashboardStats] = useState<Partial<DashboardStats>>({});
   const [isLoadingStats, setIsLoadingStats] = useState(true);
 
-  // API Hooks
   const getArticlesApi   = useGetArticlesManage();
   const getBannersApi    = useGetBannersManage();
   const getAuditLogsApi  = useGetAuditLogs();
   const getUsersApi      = useGetUsers();
   const getCategoriesApi = useGetCategories();
-  const getOrdinancesApi = useGetOrdinances();
+  const getDisclosureApi = useGetDisclosureDocuments();
 
   const fetchDashboardData = useCallback(async () => {
     if (currentPage === 1) setIsLoadingStats(true);
@@ -98,7 +100,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
       setDashboardStats(prev => ({
         ...prev,
         total_articles: articlesResponse?.pagination?.total || 0,
-        active_banners: bannersResponse?.pagination?.total || 0,
+        active_banners: bannersResponse?.pagination?.total  || 0,
       }));
     }
 
@@ -110,31 +112,29 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
 
     if (currentPage === 1) {
       if (userRole === 'admin') {
-        const [usersResponse, categoriesResponse, ordinancesResponse] = await Promise.all([
+        const [usersResponse, categoriesResponse, disclosureResponse] = await Promise.all([
           getUsersApi.execute(),
           getCategoriesApi.execute(),
-          getOrdinancesApi.execute({ status: 'active' }),
+          getDisclosureApi.execute({ status: 'active' }),
         ]);
         setDashboardStats(prev => ({
           ...prev,
-          total_users:       usersResponse?.pagination?.total      || 0,
-          total_categories:  categoriesResponse?.pagination?.total  || 0,
-          total_ordinances:  ordinancesResponse?.pagination?.total  || 0,
+          total_users:                usersResponse?.pagination?.total    || 0,
+          total_categories:           categoriesResponse?.pagination?.total || 0,
+          total_disclosure_documents: disclosureResponse?.pagination?.total || 0,
         }));
       } else if (userRole === 'uploader') {
-        const ordinancesResponse = await getOrdinancesApi.execute();
+        const disclosureResponse = await getDisclosureApi.execute();
         setDashboardStats(prev => ({
           ...prev,
-          total_ordinances: ordinancesResponse?.pagination?.total || 0,
+          total_disclosure_documents: disclosureResponse?.pagination?.total || 0,
         }));
       }
       setIsLoadingStats(false);
     }
   }, [userRole, currentPage]);
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+  useEffect(() => { fetchDashboardData(); }, [fetchDashboardData]);
 
   const fadeInUp = {
     hidden:  { opacity: 0, y: 20 },
@@ -147,9 +147,9 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
     if (userRole === 'admin' || userRole === 'uploader') {
       cards.push({
         icon:      FileText,
-        title:     userRole === 'admin' ? "Active Ordinances" : "My Ordinances",
-        value:     dashboardStats.total_ordinances?.toString() || "0",
-        subtitle:  userRole === 'admin' ? "Currently in effect" : "Your uploaded ordinances",
+        title:     userRole === 'admin' ? "Active Documents" : "My Documents",
+        value:     dashboardStats.total_disclosure_documents?.toString() || "0",
+        subtitle:  userRole === 'admin' ? "Active disclosure documents" : "Your uploaded documents",
         colorName: "green",
         loading:   isLoadingStats,
       });
@@ -223,15 +223,14 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
   };
 
   const formatTimestamp = (timestamp: string) => {
-    // Normalize to UTC if no timezone info present
     const normalized =
       timestamp.endsWith('Z') || timestamp.includes('+')
         ? timestamp
         : timestamp + 'Z';
 
-    const date    = new Date(normalized);
-    const now     = new Date();
-    const diffMs  = now.getTime() - date.getTime();
+    const date     = new Date(normalized);
+    const now      = new Date();
+    const diffMs   = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
 
     if (diffMins < 1)  return 'Just now';
@@ -243,11 +242,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
     const diffDays = Math.floor(diffMs / 86400000);
     if (diffDays < 7)  return `${diffDays}d ago`;
 
-    return date.toLocaleDateString('en-US', {
-      month: 'numeric',
-      day:   'numeric',
-      year:  'numeric',
-    });
+    return date.toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: 'numeric' });
   };
 
   const formatEntityType = (entityType: string) =>
@@ -258,16 +253,14 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
   return (
     <div className="space-y-6">
       <motion.div
-        variants={fadeInUp}
-        initial="hidden"
-        animate="visible"
+        variants={fadeInUp} initial="hidden" animate="visible"
         className="bg-linear-to-r from-green-600 to-emerald-600 rounded-2xl p-6 shadow-lg text-white"
       >
         <h1 className="text-3xl font-bold mb-2">Welcome back! 👋</h1>
         <p className="text-blue-100">
-          {userRole === 'admin'    && "You have full access to all system features."}
-          {userRole === 'publisher'&& "You can create, edit, and publish content."}
-          {userRole === 'uploader' && "You can create and manage your content submissions."}
+          {userRole === 'admin'     && "You have full access to all system features."}
+          {userRole === 'publisher' && "You can create, edit, and publish content."}
+          {userRole === 'uploader'  && "You can create and manage your content submissions."}
         </p>
       </motion.div>
 
@@ -275,9 +268,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
         {statsCards.map((card, index) => (
           <motion.div
             key={card.title}
-            variants={fadeInUp}
-            initial="hidden"
-            animate="visible"
+            variants={fadeInUp} initial="hidden" animate="visible"
             transition={{ delay: index * 0.05 }}
             className="bg-white rounded-xl p-6 shadow-sm border border-gray-200 hover:shadow-md hover:scale-[1.02] transition-all duration-200"
           >
@@ -303,10 +294,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <motion.div
-          variants={fadeInUp}
-          initial="hidden"
-          animate="visible"
-          transition={{ delay: 0.3 }}
+          variants={fadeInUp} initial="hidden" animate="visible" transition={{ delay: 0.3 }}
           className="lg:col-span-2 bg-white rounded-xl p-6 shadow-sm border border-gray-200 flex flex-col"
         >
           <div className="flex items-center justify-between mb-6">
@@ -364,17 +352,15 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
                   <button
                     onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                     disabled={currentPage === 1 || getAuditLogsApi.loading}
-                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     Previous
                   </button>
-                  <span className="text-sm text-gray-700">
-                    Page {currentPage} of {totalPages}
-                  </span>
+                  <span className="text-sm text-gray-700">Page {currentPage} of {totalPages}</span>
                   <button
                     onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
                     disabled={currentPage >= totalPages || getAuditLogsApi.loading}
-                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md shadow-sm hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     Next
                   </button>
@@ -385,10 +371,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
         </motion.div>
 
         <motion.div
-          variants={fadeInUp}
-          initial="hidden"
-          animate="visible"
-          transition={{ delay: 0.4 }}
+          variants={fadeInUp} initial="hidden" animate="visible" transition={{ delay: 0.4 }}
           className="bg-white rounded-xl p-6 shadow-sm border border-gray-200"
         >
           <h3 className="text-xl font-bold text-gray-900 mb-6">Quick Actions</h3>
@@ -396,11 +379,11 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
             <RoleGate allowedRoles={['admin', 'uploader']} userRole={userRole}>
               <button
                 disabled={!capabilities.canCreate}
-                onClick={() => setActiveSection("ordinances")}
+                onClick={() => setActiveSection("disclosure-portal")}
                 className={`w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 <Plus className="w-5 h-5" />
-                Add New Ordinance
+                Add Disclosure Document
               </button>
             </RoleGate>
 

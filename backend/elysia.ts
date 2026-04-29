@@ -10,7 +10,7 @@ import { articleRoutes } from '@/backend/routes/articles'
 import { mediaRoutes } from '@/backend/routes/media'
 import { bannerRoutes } from '@/backend/routes/banners'
 import { documentRoutes } from '@/backend/routes/documents'
-import { ordinanceRoutes } from '@/backend/routes/ordinances'
+import { disclosureRoutes } from '@/backend/routes/disclosure'
 import { notificationRoutes } from '@/backend/routes/notifications'
 import { auditLogRoutes } from './routes/auditLogs'
 import { publicationRoutes } from '@/backend/routes/publications'
@@ -130,7 +130,7 @@ export const app = new Elysia()
       .use(documentRoutes)
       .use(mediaRoutes)
       .use(bannerRoutes)
-      .use(ordinanceRoutes)
+      .use(disclosureRoutes)
       .use(publicationRoutes)
       .use(notificationRoutes)
       .use(auditLogRoutes)

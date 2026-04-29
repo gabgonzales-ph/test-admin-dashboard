@@ -9,7 +9,8 @@ export * from './useCategoriesApi';
 export * from './useMediaApi';
 export * from './useBannersApi';
 export * from './useDocumentsApi';
-export * from './useOrdinancesApi';
+
 export * from './useNotificationsApi';
 export * from './useAuditLogsApi';
 export * from './usePublicationsApi'
+export * from './useDisclosureApi'

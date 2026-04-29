@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import Navbar from "@/components/Navbar";
 import DashboardOverview from "@/components/DashboardOverview";
-import OrdinancesSection from "@/components/OrdinancesSection";
+import DisclosurePortalSection from "@/components/DisclosurePortalSection";
 import NewsSection from "@/components/NewsSection";
 import PublicationsSection from "@/components/PublicationsSection";
 import BannersSection from "@/components/BannerSection";
@@ -44,8 +44,8 @@ export default function App() {
     switch (activeSection) {
       case "dashboard":
         return <DashboardOverview setActiveSection={setActiveSection} userRole={user?.role} />;
-      case "ordinances":
-        return <OrdinancesSection userRole={user?.role} />;
+      case "disclosure-portal":
+        return <DisclosurePortalSection userRole={user?.role} />;
       case "news":
         return <NewsSection userRole={user?.role} />;
       case "publications":
