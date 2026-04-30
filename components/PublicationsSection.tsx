@@ -97,9 +97,15 @@ export default function PublicationsSection({ userRole }: PublicationsSectionPro
     loadPublications();
   }, [loadPublications]);
 
-  const publications: Publication[] = Array.isArray(getPublicationsApi.data)
+    const publications: Publication[] = Array.isArray(getPublicationsApi.data)
     ? (getPublicationsApi.data as Publication[])
     : ((getPublicationsApi.data as { data?: Publication[] })?.data ?? []);
+
+  // Define the missing filterLabel
+  const filterLabel = [
+    filterMonth ? MONTHS[parseInt(filterMonth) - 1] : "",
+    filterYear
+  ].filter(Boolean).join(" ");
 
   // ── Modal helpers ─────────────────────────────────────────────────────────
 

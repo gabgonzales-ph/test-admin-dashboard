@@ -184,7 +184,9 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     params: t.Object({ id: t.String() })
   })
 
-  .post('/', async ({ body, user }) => {
+// backend/routes/forms.ts -> .post('/')
+
+ .post('/', async ({ body, user }) => {
     assertUser(user)
     const validation = CreateFormDocumentSchema.safeParse(body)
     if (!validation.success) throwValidationError('Invalid form data', validation.error.issues)
@@ -192,12 +194,19 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     const docData = validation.data!
     docData.title = docData.title.toUpperCase()
 
+    // 1. Resolve the ID from the slug (category) if category_id isn't provided
+    if (!docData.category_id && docData.category) {
+      docData.category_id = await resolveCategoryId(docData.category) ?? undefined
+    }
+
+    // 2. Now check for category_id safely
     if (docData.file_url && docData.category_id) {
       const { data: cat } = await authenticatedSupabase
         .from('categories')
         .select('slug')
         .eq('category_id', docData.category_id)
         .single()
+      
       if (cat?.slug) {
         const folder   = getFolderForCategory(cat.slug)
         const basename = docData.file_url.split('/').pop()!
@@ -205,10 +214,14 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
       }
     }
 
+    // 3. Remove 'category' (the slug) before inserting into DB if your table 
+    // only expects 'category_id'
+    const { category, ...dbPayload } = docData
+
     const { data, error } = await authenticatedSupabase
       .from('forms')
       .insert({
-        ...docData,
+        ...dbPayload,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })

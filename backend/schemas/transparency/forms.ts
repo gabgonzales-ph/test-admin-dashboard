@@ -17,8 +17,11 @@ export const CATEGORY_FOLDER_MAP: Record<string, string> = {
   'senior-citizens-affairs':     'senior_affairs',
 }
 
+// backend/schemas/transparency/forms.ts
+
 export const CreateFormDocumentSchema = z.object({
   category:    z.enum(FORMS_CATEGORIES),
+  category_id: z.number().optional(), // Add this line
   title:       z.string().min(1, 'Title is required'),
   description: z.string().optional(),
   date_issued: z.string().refine((d) => !isNaN(Date.parse(d)), {
@@ -27,5 +30,4 @@ export const CreateFormDocumentSchema = z.object({
   file_url:    z.string().min(1, 'File URL is required'),
   status:      z.enum(['active', 'archived']).default('active'),
 })
-
 export const UpdateFormDocumentSchema = CreateFormDocumentSchema.partial()
