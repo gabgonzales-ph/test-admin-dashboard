@@ -1,5 +1,12 @@
 import { Elysia, t } from 'elysia'
-import { authenticatedSupabase, supabase } from '@/backend/config/database'
+
+// 1. Get the public client from the new safe location
+import { supabase } from '@/lib/supabase/client' 
+
+// 2. Get the admin/authenticated client from the server-only config
+import { authenticatedSupabase } from '@/backend/config/database'
+
+// ADDED: requireAdmin, requireAnyRole, and assertUser to the imports
 import { authMiddleware, requireAdmin, requireAnyRole, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
@@ -10,7 +17,7 @@ import { formatPaginationResponse } from '@/backend/utils/helpers'
 export const notificationRoutes = new Elysia({ prefix: '/notifications' })
   .use(errorHandler)
   .use(authMiddleware)
-  .use(requireAnyRole())
+  .use(requireAnyRole()) // Now imported correctly
 
   .get('/', async ({ query, user }) => {
     assertUser(user)
@@ -131,7 +138,7 @@ export const notificationRoutes = new Elysia({ prefix: '/notifications' })
     params: t.Object({ id: t.String() })
   })
 
-  .use(requireAdmin())
+  .use(requireAdmin()) // Now imported correctly
 
   .post('/', async ({ body, user }) => {
     assertUser(user)
@@ -188,7 +195,7 @@ export const notificationRoutes = new Elysia({ prefix: '/notifications' })
     const { data, error } = await authenticatedSupabase
       .from('notifications')
       .insert(notifications)
-      .select('id')
+      .select('id') // Note: change to 'notification_id' if that is your PK name
 
     if (error) throw new Error('Failed to create bulk notifications')
 

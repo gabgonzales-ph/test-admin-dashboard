@@ -2,7 +2,7 @@ import { Elysia } from 'elysia'
 import { jwt } from '@elysiajs/jwt'
 import { bearer } from '@elysiajs/bearer'
 import { authenticatedSupabase } from '@/backend/config/database'
-
+//admin-spc-website-main\backend\middleware\auth.ts
 export interface AuthUser {
   userId: number
   username: string

@@ -1,5 +1,5 @@
-import { supabase } from '@/backend/config/database'
-import { z } from 'zod'
+import { supabase } from '@/lib/supabase/client'
+ import { z } from 'zod'
 
 /**
  * Valid categories for disclosure documents.

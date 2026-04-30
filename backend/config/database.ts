@@ -1,13 +1,13 @@
 import { createClient } from '@supabase/supabase-js'
 
-// Crash early with a clear message if this file reaches the browser
+// Strict server-side check
 if (typeof window !== 'undefined') {
-  throw new Error('database.ts must only be used server-side. Check your imports.')
+  throw new Error('database.ts (Admin) must only be used server-side.')
 }
 
 export const authenticatedSupabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!, // Sensitive key
   {
     auth: {
       autoRefreshToken: false,
@@ -15,9 +15,4 @@ export const authenticatedSupabase = createClient(
       detectSessionInUrl: false,
     }
   }
-)
-
-export const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )

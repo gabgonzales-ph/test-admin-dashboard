@@ -18,6 +18,7 @@ import CategoriesSection from "@/components/CategoriesSection";
 import ActivityLogsSection from "@/components/ActivityLogsSection";
 
 import ChatbotSection from "@/components/ChatbotSection";
+import FormsSection from "@/components/FormsSection";
 
 export default function App() {
   const { user, isLoading, logout, isAuthenticated } = useAuth();
@@ -46,6 +47,8 @@ export default function App() {
         return <DashboardOverview setActiveSection={setActiveSection} userRole={user?.role} />;
       case "disclosure-portal":
         return <DisclosurePortalSection userRole={user?.role} />;
+        case "forms":
+          return <FormsSection userRole={user?.role} />;
       case "news":
         return <NewsSection userRole={user?.role} />;
       case "publications":

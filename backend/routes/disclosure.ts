@@ -1,5 +1,12 @@
 import { Elysia, t } from 'elysia'
-import { authenticatedSupabase, supabase } from '@/backend/config/database'
+
+// 1. Get the public client from the new safe location
+import { supabase } from '@/lib/supabase/client' 
+
+// 2. Get the admin/authenticated client from the server-only config
+import { authenticatedSupabase } from '@/backend/config/database'
+
+// ADDED requireAdminOrUploader to the imports below
 import { authMiddleware, requireAdmin, requireAdminOrUploader, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'

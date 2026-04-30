@@ -1,6 +1,13 @@
 import { Elysia, t } from 'elysia'
-import { authenticatedSupabase, supabase } from '../config/database'
-import { authMiddleware, requireAdmin, requireAdminOrPublisher, assertUser } from '@/backend/middleware/auth'
+
+// 1. Get the public client from the new safe location
+import { supabase } from '@/lib/supabase/client' 
+
+// 2. Get the admin/authenticated client from the server-only config
+import { authenticatedSupabase } from '@/backend/config/database'
+
+// Added requireAdmin to the imports below
+import { authMiddleware, requireAdminOrPublisher, requireAdmin, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
 import { CreateMediaSchema, UpdateMediaSchema } from '@/backend/schemas/media'
@@ -61,17 +68,17 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
       .from('media')
       .insert({
         file_path:           validated.file_path,
-        media_type:          validated.media_type,
+        media_type:           validated.media_type,
         caption:             validated.caption,
         uploaded_by:         user.userId,
-        related_article_id:  validated.related_article_id,
-        related_event_id:    validated.related_event_id,
-        related_banner_id:   validated.related_banner_id,
+        related_article_id:   validated.related_article_id,
+        related_event_id:     validated.related_event_id,
+        related_banner_id:    validated.related_banner_id,
         related_official_id: validated.related_official_id,
         related_seal_id:     validated.related_seal_id,
         order_index:         validated.order_index,
-        created_at:          new Date().toISOString(),
-        updated_at:          new Date().toISOString()
+        created_at:           new Date().toISOString(),
+        updated_at:           new Date().toISOString()
       })
       .select('*')
       .single()
@@ -89,11 +96,11 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
   }, {
     body: t.Object({
       file_path:           t.Optional(t.String()),
-      media_type:          t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')]),
+      media_type:           t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')]),
       caption:             t.Optional(t.Nullable(t.String())),
-      related_article_id:  t.Optional(t.Nullable(t.Number())),
-      related_event_id:    t.Optional(t.Nullable(t.Number())),
-      related_banner_id:   t.Optional(t.Nullable(t.Number())),
+      related_article_id:   t.Optional(t.Nullable(t.Number())),
+      related_event_id:     t.Optional(t.Nullable(t.Number())),
+      related_banner_id:    t.Optional(t.Nullable(t.Number())),
       related_official_id: t.Optional(t.Nullable(t.Number())),
       related_seal_id:     t.Optional(t.Nullable(t.Number())),
       order_index:         t.Optional(t.Number({ default: 0 }))
@@ -115,8 +122,8 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
     }
 
     const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
-    if (validated.file_path)            updateData.file_path            = validated.file_path
-    if (validated.media_type)           updateData.media_type           = validated.media_type
+    if (validated.file_path)             updateData.file_path             = validated.file_path
+    if (validated.media_type)            updateData.media_type            = validated.media_type
     if (validated.caption             !== undefined) updateData.caption             = validated.caption
     if (validated.related_article_id  !== undefined) updateData.related_article_id  = validated.related_article_id
     if (validated.related_event_id    !== undefined) updateData.related_event_id    = validated.related_event_id
@@ -132,7 +139,7 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
 
     await auditHelpers.logUserAction(user.userId, 'UPDATE', 'media', mediaId, {
       updated_by: user.userId,
-      changes:    validated
+      changes:     validated
     })
 
     return successResponse(data, 'Media updated successfully')
@@ -140,11 +147,11 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
     params: t.Object({ id: t.String() }),
     body: t.Object({
       file_path:           t.Optional(t.String()),
-      media_type:          t.Optional(t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')])),
+      media_type:           t.Optional(t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')])),
       caption:             t.Optional(t.Nullable(t.String())),
-      related_article_id:  t.Optional(t.Nullable(t.Number())),
-      related_event_id:    t.Optional(t.Nullable(t.Number())),
-      related_banner_id:   t.Optional(t.Nullable(t.Number())),
+      related_article_id:   t.Optional(t.Nullable(t.Number())),
+      related_event_id:     t.Optional(t.Nullable(t.Number())),
+      related_banner_id:    t.Optional(t.Nullable(t.Number())),
       related_official_id: t.Optional(t.Nullable(t.Number())),
       related_seal_id:     t.Optional(t.Nullable(t.Number())),
       order_index:         t.Optional(t.Number())

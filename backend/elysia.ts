@@ -18,6 +18,7 @@ import { chatRoutes } from '@/backend/routes/chat'
 import { errorHandler } from './middleware/error'
 import { auditMiddleware } from './middleware/audit'
 import { authenticatedSupabase } from '@/backend/config/database'
+import { formsRoutes } from './routes/forms'
 
 const isDev = process.env.NODE_ENV === 'development'
 
@@ -135,6 +136,7 @@ export const app = new Elysia()
       .use(notificationRoutes)
       .use(auditLogRoutes)
       .use(chatRoutes)
+      .use(formsRoutes)
   })
   .use(staticPlugin({
     assets: 'public',

@@ -14,13 +14,13 @@ import {
   Shield,
   FolderTree,
   Activity,
-  Briefcase
+  Briefcase,
+  ClipboardList,
+  Bot
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import { UserRole } from '@/context/AuthContext';
-
-import { Bot } from 'lucide-react';
 
 interface SidebarProps {
   activeSection: string;
@@ -49,16 +49,16 @@ export default function Sidebar({
   const [imageError, setImageError] = React.useState(false);
 
   const navigationItems: NavigationItem[] = [
-    { id: 'dashboard',     name: 'Dashboard',        icon: Home },
-        { id: 'banners',       name: 'Banners',           icon: LucideImage,   roles: ['admin', 'publisher'] },
-            { id: 'news',          name: 'News',              icon: Newspaper,     roles: ['admin', 'publisher'] },
-
-  { id: 'disclosure-portal', name: 'Disclosure Portal', icon: FileText, roles: ['admin', 'uploader']      },
-    { id: 'publications',  name: 'Publications',      icon: Briefcase,     roles: ['admin', 'publisher'] },
-    { id: 'chatbot', name: 'Chatbot', icon: Bot, roles: ['admin', 'publisher'] },
-    { id: 'categories',    name: 'Categories',        icon: FolderTree,    roles: ['admin', 'publisher'] },
-    { id: 'activity-logs', name: 'Activity Logs',     icon: Activity },
-    { id: 'users',         name: 'User Management',   icon: UserCog,       roles: ['admin'] },
+    { id: 'dashboard',        name: 'Dashboard',        icon: Home                                        },
+    { id: 'banners',          name: 'Banners',           icon: LucideImage,   roles: ['admin', 'publisher'] },
+    { id: 'news',             name: 'News',              icon: Newspaper,     roles: ['admin', 'publisher'] },
+    { id: 'disclosure-portal',name: 'Disclosure Portal', icon: FileText,      roles: ['admin', 'uploader']  },
+    { id: 'forms',            name: 'Downloadable Forms',             icon: ClipboardList, roles: ['admin', 'uploader']  },
+    { id: 'publications',     name: 'Publications',      icon: Briefcase,     roles: ['admin', 'publisher'] },
+    { id: 'chatbot',          name: 'Chatbot',           icon: Bot,           roles: ['admin', 'publisher'] },
+    { id: 'categories',       name: 'Categories',        icon: FolderTree,    roles: ['admin', 'publisher'] },
+    { id: 'activity-logs',    name: 'Activity Logs',     icon: Activity                                    },
+    { id: 'users',            name: 'User Management',   icon: UserCog,       roles: ['admin']              },
   ];
 
   const slideInLeft = {
