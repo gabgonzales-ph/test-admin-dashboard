@@ -1,3 +1,5 @@
+//admin-spc-website-main\backend\config\database.ts
+
 import { createClient } from '@supabase/supabase-js'
 
 // Strict server-side check

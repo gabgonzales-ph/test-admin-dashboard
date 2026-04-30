@@ -1,37 +1,17 @@
-import type { NextConfig } from "next";
+// next.config.ts
+import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  // Keep them here. This tells Next.js to treat them as standard 
-  // Node.js modules at runtime, which is what Elysia needs.
-  serverExternalPackages: [
-    'elysia', 
-    'memoirist', 
-    '@elysiajs/jwt', 
-    '@elysiajs/cors', 
-    '@elysiajs/bearer', 
-    '@elysiajs/static'
-  ],
-
-  // REMOVE 'elysia' and 'memoirist' from here to resolve the conflict
-  transpilePackages: [], 
-
-  turbopack: {
-    resolveAlias: {
-      fs: {},
-      net: {},
-      tls: {},
-      crypto: {},
-    },
-  },
+  // No Elysia packages — they've been removed from the codebase entirely.
+  // Add only genuinely server-only Node.js native modules here if needed.
+  serverExternalPackages: [],
 
   images: {
-    remotePatterns: [
-      { protocol: "https", hostname: "**" }
-    ],
+    remotePatterns: [{ protocol: 'https', hostname: '**' }],
     unoptimized: true,
   },
 
   typescript: { ignoreBuildErrors: false },
-};
+}
 
-export default nextConfig;
+export default nextConfig
