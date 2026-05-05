@@ -1,5 +1,3 @@
-//admin-spc-website-main\backend\routes\forms.ts
-
 import { Elysia, t } from 'elysia'
 import { supabase } from '@/lib/supabase/client'
 import { authenticatedSupabase } from '@/backend/config/database'
@@ -29,21 +27,11 @@ function getPublicUrl(filePath: string): string | null {
 function enrichDocument(doc: Record<string, unknown>) {
   return {
     ...doc,
-    title: (doc.title as string)?.toUpperCase(),
     year: doc.date_issued
       ? new Date(doc.date_issued as string).getFullYear()
       : null,
     pdf_url: doc.file_url ? getPublicUrl(doc.file_url as string) : null,
   }
-}
-
-async function resolveCategoryId(slug: string): Promise<number | null> {
-  const { data } = await authenticatedSupabase
-    .from('categories')
-    .select('category_id')
-    .eq('slug', slug)
-    .single()
-  return data?.category_id ?? null
 }
 
 export const formsRoutes = new Elysia({ prefix: '/forms' })
@@ -58,25 +46,19 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     const year     = query.year     as string | undefined
     const search   = query.search   as string | undefined
 
-    let categoryId: number | null = null
-    if (category) {
-      categoryId = await resolveCategoryId(category)
-      if (!categoryId) return formatPaginationResponse({ data: [], page, limit, total: 0 })
-    }
-
     let countQuery = supabase
       .from('forms')
       .select('id', { count: 'exact', head: true })
       .eq('status', 'active')
 
-    if (categoryId) countQuery = countQuery.eq('category_id', categoryId)
-    if (year)       countQuery = countQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
-    if (search)     countQuery = countQuery.ilike('title', `%${search.toUpperCase()}%`)
+    if (category) countQuery = countQuery.eq('category', category)
+    if (year)     countQuery = countQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
+    if (search)   countQuery = countQuery.ilike('title', `%${search}%`)
 
     const { count, error: countError } = await countQuery
     if (countError) {
-      console.error('[DATABASE ERROR] Public Count:', countError)
-      throw new Error('Failed to fetch forms count')
+      console.error('[DB ERROR] Public Count:', countError.message)
+      throw new Error(`Count failed: ${countError.message}`)
     }
 
     const from = (page - 1) * limit
@@ -84,17 +66,21 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
 
     let dataQuery = supabase
       .from('forms')
-      .select('id, category_id, title, description, date_issued, file_url, status, created_at')
+      // Removed 'description'
+      .select('id, category, title, date_issued, file_url, status, created_at')
       .eq('status', 'active')
       .order('date_issued', { ascending: false })
       .range(from, to)
 
-    if (categoryId) dataQuery = dataQuery.eq('category_id', categoryId)
-    if (year)       dataQuery = dataQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
-    if (search)     dataQuery = dataQuery.ilike('title', `%${search.toUpperCase()}%`)
+    if (category) dataQuery = dataQuery.eq('category', category)
+    if (year)     dataQuery = dataQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
+    if (search)   dataQuery = dataQuery.ilike('title', `%${search}%`)
 
     const { data, error } = await dataQuery
-    if (error) throw new Error('Failed to fetch forms')
+    if (error) {
+      console.error('[DB ERROR] Public Data:', error.message)
+      throw new Error(`Fetch failed: ${error.message}`)
+    }
 
     return formatPaginationResponse({
       data: (data || []).map(enrichDocument) as unknown[],
@@ -118,25 +104,19 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     const year     = query.year     as string | undefined
     const search   = query.search   as string | undefined
 
-    let categoryId: number | null = null
-    if (category) {
-      categoryId = await resolveCategoryId(category)
-      if (!categoryId) return formatPaginationResponse({ data: [], page, limit, total: 0 })
-    }
-
     let countQuery = authenticatedSupabase
       .from('forms')
       .select('id', { count: 'exact', head: true })
 
-    if (categoryId) countQuery = countQuery.eq('category_id', categoryId)
-    if (status)     countQuery = countQuery.eq('status', status)
-    if (year)       countQuery = countQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
-    if (search)     countQuery = countQuery.ilike('title', `%${search.toUpperCase()}%`)
+    if (category) countQuery = countQuery.eq('category', category)
+    if (status)   countQuery = countQuery.eq('status', status)
+    if (year)     countQuery = countQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
+    if (search)   countQuery = countQuery.ilike('title', `%${search}%`)
 
     const { count, error: countError } = await countQuery
     if (countError) {
-      console.error('[DATABASE ERROR] Admin Count:', countError)
-      throw new Error('Failed to fetch forms count')
+      console.error('[DB ERROR] Admin Count:', countError.message)
+      throw new Error(`Count failed: ${countError.message}`)
     }
 
     const from = (page - 1) * limit
@@ -144,17 +124,21 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
 
     let dataQuery = authenticatedSupabase
       .from('forms')
-      .select('id, category_id, title, description, date_issued, file_url, status, created_at, updated_at')
+      // Removed 'description'
+      .select('id, category, title, date_issued, file_url, status, created_at, updated_at')
       .order('date_issued', { ascending: false })
       .range(from, to)
 
-    if (categoryId) dataQuery = dataQuery.eq('category_id', categoryId)
-    if (status)     dataQuery = dataQuery.eq('status', status)
-    if (year)       dataQuery = dataQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
-    if (search)     dataQuery = dataQuery.ilike('title', `%${search.toUpperCase()}%`)
+    if (category) dataQuery = dataQuery.eq('category', category)
+    if (status)   dataQuery = dataQuery.eq('status', status)
+    if (year)     dataQuery = dataQuery.gte('date_issued', `${year}-01-01`).lte('date_issued', `${year}-12-31`)
+    if (search)   dataQuery = dataQuery.ilike('title', `%${search}%`)
 
     const { data, error } = await dataQuery
-    if (error) throw new Error('Failed to fetch forms')
+    if (error) {
+      console.error('[DB ERROR] Admin Data:', error.message)
+      throw new Error(`Fetch failed: ${error.message}`)
+    }
 
     return formatPaginationResponse({
       data: (data || []).map(enrichDocument) as unknown[],
@@ -171,11 +155,15 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
 
     const { data, error } = await authenticatedSupabase
       .from('forms')
-      .select('id, category_id, title, description, date_issued, file_url, status, created_at, updated_at')
+      // Removed 'description'
+      .select('id, category, title, date_issued, file_url, status, created_at, updated_at')
       .eq('id', id)
       .single()
 
-    if (error || !data) throwNotFoundError('Form document')
+    if (error || !data) {
+      if (error) console.error('[DB ERROR] Get ID:', error.message)
+      throwNotFoundError('Form document')
+    }
 
     await auditHelpers.logUserAction(user.userId, 'READ', 'forms', id)
 
@@ -184,51 +172,33 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     params: t.Object({ id: t.String() })
   })
 
-// backend/routes/forms.ts -> .post('/')
-
- .post('/', async ({ body, user }) => {
+  .post('/', async ({ body, user }) => {
     assertUser(user)
     const validation = CreateFormDocumentSchema.safeParse(body)
     if (!validation.success) throwValidationError('Invalid form data', validation.error.issues)
 
     const docData = validation.data!
-    docData.title = docData.title.toUpperCase()
 
-    // 1. Resolve the ID from the slug (category) if category_id isn't provided
-    if (!docData.category_id && docData.category) {
-      docData.category_id = await resolveCategoryId(docData.category) ?? undefined
+    if (docData.file_url && docData.category) {
+      const folder   = getFolderForCategory(docData.category)
+      const basename = docData.file_url.split('/').pop()!
+      docData.file_url = `${folder}/${basename}`
     }
-
-    // 2. Now check for category_id safely
-    if (docData.file_url && docData.category_id) {
-      const { data: cat } = await authenticatedSupabase
-        .from('categories')
-        .select('slug')
-        .eq('category_id', docData.category_id)
-        .single()
-      
-      if (cat?.slug) {
-        const folder   = getFolderForCategory(cat.slug)
-        const basename = docData.file_url.split('/').pop()!
-        docData.file_url = `${folder}/${basename}`
-      }
-    }
-
-    // 3. Remove 'category' (the slug) before inserting into DB if your table 
-    // only expects 'category_id'
-    const { category, ...dbPayload } = docData
 
     const { data, error } = await authenticatedSupabase
       .from('forms')
       .insert({
-        ...dbPayload,
+        ...docData,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
       .select()
       .single()
 
-    if (error) throw new Error('Failed to create form document')
+    if (error) {
+      console.error('[DB ERROR] Create:', error.message)
+      throw new Error(`Create failed: ${error.message}`)
+    }
 
     await auditHelpers.logUserAction(user.userId, 'CREATE', 'forms', data.id, { document: docData })
 
@@ -244,25 +214,19 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     if (!validation.success) throwValidationError('Invalid form data', validation.error.issues)
 
     const updateData = validation.data!
-    if (updateData.title) updateData.title = updateData.title.toUpperCase()
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
       .from('forms')
-      .select('id, file_url, category_id')
+      .select('id, file_url, category')
       .eq('id', id)
       .single()
 
     if (fetchError || !existing) throwNotFoundError('Form document')
 
     if (updateData.file_url) {
-      const resolvedCategoryId = updateData.category_id ?? existing!.category_id
-      const { data: cat } = await authenticatedSupabase
-        .from('categories')
-        .select('slug')
-        .eq('category_id', resolvedCategoryId)
-        .single()
-      if (cat?.slug) {
-        const folder   = getFolderForCategory(cat.slug)
+      const slug = updateData.category ?? existing!.category
+      if (slug) {
+        const folder   = getFolderForCategory(slug)
         const basename = updateData.file_url.split('/').pop()!
         updateData.file_url = `${folder}/${basename}`
       }
@@ -279,7 +243,10 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
       .select()
       .single()
 
-    if (error) throw new Error('Failed to update form document')
+    if (error) {
+      console.error('[DB ERROR] Update:', error.message)
+      throw new Error(`Update failed: ${error.message}`)
+    }
 
     await auditHelpers.logUserAction(user.userId, 'UPDATE', 'forms', id, { changes: updateData })
 
@@ -312,7 +279,10 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
       .delete()
       .eq('id', id)
 
-    if (error) throw new Error('Failed to delete form document')
+    if (error) {
+      console.error('[DB ERROR] Delete:', error.message)
+      throw new Error(`Delete failed: ${error.message}`)
+    }
 
     await auditHelpers.logUserAction(user.userId, 'DELETE', 'forms', id, {
       deleted_document: { title: existing!.title },

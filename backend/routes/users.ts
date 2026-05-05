@@ -1,277 +1,529 @@
 // backend/routes/users.ts
-// All Elysia types removed. Each export is a plain async function:
-//   (request: Request, params: Record<string, string>) => Promise<Response>
-// The router in backend/router.ts wires these to URL patterns.
 
-import { authenticatedSupabase }                   from '@/backend/config/database'
-import { requireAuth, requireAdmin, assertUser }   from '@/backend/middleware/auth'
-import { auditHelpers }                            from '@/backend/middleware/audit'
-import * as bcrypt                                 from 'bcryptjs'
-import { SignJWT }                                 from 'jose'
-import { successResponse }                         from '@/backend/utils/response'
-import { formatPaginationResponse }                from '@/backend/utils/helpers'
-import type { RouteHandler }                       from '@/backend/router'
+import { Elysia, t } from 'elysia'
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
+// authenticatedSupabase is the service-role client — the only one needed in backend routes.
+// Do NOT import from @/lib/supabase/client here — that's the anon-key client and
+// will silently fail under RLS for admin operations.
+import { authenticatedSupabase } from '@/backend/config/database'
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET || 'super-secret-jwt-key')
+import {
+  authMiddleware,
+  requireAdmin,
+  assertUser,
+} from '@/backend/middleware/auth'
+import { auditHelpers } from '@/backend/middleware/audit'
+import {
+  errorHandler,
+  throwValidationError,
+  throwNotFoundError,
+  throwAuthenticationError,
+  AppError,                   // FIX #3 — needed so assertUser can throw a typed AppError
+} from '@/backend/middleware/error'
+import { successResponse } from '@/backend/utils/response'
+import { formatPaginationResponse } from '@/backend/utils/helpers'
+import * as bcrypt from 'bcryptjs'
 
-async function signToken(payload: Record<string, unknown>): Promise<string> {
-  return new SignJWT(payload)
-    .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('7d')
-    .sign(secret)
-}
+// FIX #2 — jwt is NOT registered here. It is already registered on the root
+// Elysia app (elysia.ts) and inside authMiddleware. Registering it a third time
+// on this sub-instance causes plugin-scope conflicts where jwt.verify() can
+// silently return false, making every request appear unauthenticated.
 
-function badRequest(message: string): Response {
-  return Response.json({ success: false, error: { code: 'VALIDATION_ERROR', message } }, { status: 400 })
-}
+export const userRoutes = new Elysia()
+  .use(errorHandler)
 
-function unauthorized(message = 'Invalid username or password'): Response {
-  return Response.json({ success: false, error: { code: 'UNAUTHORIZED', message } }, { status: 401 })
-}
+  // ─── PUBLIC: Login ──────────────────────────────────────────────────────────
+  // No auth middleware here — this is the endpoint that *issues* the token.
+  .post(
+    '/users/login',
+    async ({ body, jwt, request }) => {
+      try {
+        console.log('[LOGIN] Starting login attempt for username:', body.username)
 
-function notFound(entity: string): Response {
-  return Response.json({ success: false, error: { code: 'NOT_FOUND', message: `${entity} not found` } }, { status: 404 })
-}
+        // FIX #5 — removed manual LoginSchema.parse(body). Elysia's t.Object()
+        // below already validates and types body. Double-parsing with Zod can
+        // throw a ZodError that bypasses the AppError error handler → 500.
+        const { username, password } = body
+        console.log('[LOGIN] Schema validation passed')
 
-// ─── handlers ─────────────────────────────────────────────────────────────────
+        console.log('[LOGIN] Querying database for user...')
+        const { data: user, error } = await authenticatedSupabase
+          .from('user_accounts')
+          .select('*')
+          .eq('username', username)
+          .eq('is_active', true)
+          .single()
 
-const login: RouteHandler = async (request) => {
-  let body: { username?: string; password?: string }
-  try { body = await request.json() } catch { return badRequest('Invalid JSON') }
+        if (error) {
+          console.error('[LOGIN] Database error:', error)
+          throwAuthenticationError('Invalid username or password')
+        }
 
-  const { username, password } = body
-  if (!username || !password) return badRequest('username and password are required')
+        if (!user) {
+          console.log('[LOGIN] User not found or inactive')
+          throwAuthenticationError('Invalid username or password')
+        }
 
-  console.log('[LOGIN] Attempt for username:', username)
+        console.log('[LOGIN] User found, verifying password...')
+        const isValidPassword = await bcrypt.compare(password, user!.password_hash)
 
-  const { data: user, error } = await authenticatedSupabase
-    .from('user_accounts')
-    .select('*')
-    .eq('username', username)
-    .eq('is_active', true)
-    .single()
+        if (!isValidPassword) {
+          try {
+            await auditHelpers.logLogin(
+              user!.user_id,
+              false,
+              { username },
+              {
+                ip_address:
+                  request.headers.get('x-forwarded-for') ??
+                  request.headers.get('x-real-ip') ??
+                  undefined,
+                user_agent: request.headers.get('user-agent') ?? undefined,
+              },
+            )
+          } catch (auditErr) {
+            console.error('[AUDIT] Failed to log failed login:', auditErr)
+          }
+          throwAuthenticationError('Invalid username or password')
+        }
 
-  if (error || !user) {
-    console.log('[LOGIN] User not found or inactive')
-    return unauthorized()
-  }
+        console.log('[LOGIN] Password valid, updating last login...')
+        await authenticatedSupabase
+          .from('user_accounts')
+          .update({ last_login: new Date().toISOString() })
+          .eq('user_id', user!.user_id)
 
-  const isValidPassword = await bcrypt.compare(password, user.password_hash)
+        console.log('[LOGIN] Generating JWT token...')
+        const token = await jwt.sign({
+          userId: user!.user_id,
+          username: user!.username,
+          role: user!.role || 'authenticated',
+        })
 
-  if (!isValidPassword) {
-    try {
-      await auditHelpers.logLogin(user.user_id, false, { username }, {
-        ip_address: request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip') ?? undefined,
-        user_agent: request.headers.get('user-agent') ?? undefined,
-      })
-    } catch (auditErr) { console.error('[AUDIT] Failed to log failed login:', auditErr) }
-    return unauthorized()
-  }
+        console.log('[LOGIN] Token generated successfully')
 
-  await authenticatedSupabase
-    .from('user_accounts')
-    .update({ last_login: new Date().toISOString() })
-    .eq('user_id', user.user_id)
+        await auditHelpers.logLogin(
+          user!.user_id,
+          true,
+          { username },
+          {
+            ip_address:
+              request.headers.get('x-forwarded-for') ??
+              request.headers.get('x-real-ip') ??
+              undefined,
+            user_agent: request.headers.get('user-agent') ?? undefined,
+          },
+        )
 
-  const token = await signToken({ userId: user.user_id, username: user.username, role: user.role || 'authenticated' })
+        console.log('[LOGIN] Login successful for user:', user!.username)
+        return successResponse(
+          {
+            token,
+            user: {
+              userId: user!.user_id,
+              username: user!.username,
+              role: user!.role,
+            },
+          },
+          'Login successful',
+        )
+      } catch (error) {
+        console.error('[LOGIN] Unexpected error during login:', error)
+        throw error
+      }
+    },
+    {
+      body: t.Object({
+        username: t.String(),
+        password: t.String(),
+      }),
+    },
+  )
 
-  await auditHelpers.logLogin(user.user_id, true, { username }, {
-    ip_address: request.headers.get('x-forwarded-for') ?? request.headers.get('x-real-ip') ?? undefined,
-    user_agent: request.headers.get('user-agent') ?? undefined,
+  // ─── AUTH MIDDLEWARE ─────────────────────────────────────────────────────────
+  // All routes below this line require a valid JWT (Bearer token or cookie).
+  .use(authMiddleware)
+
+  // ─── AUTHENTICATED: Logout ──────────────────────────────────────────────────
+  .post('/users/logout', async ({ user }) => {
+    // FIX #3 — assertUser now throws AppError('Unauthorized', 'AUTHENTICATION_ERROR', 401)
+    // instead of a plain Error. The error handler correctly returns 401 instead of 500.
+    assertUser(user)
+    await auditHelpers.logLogout(user.userId)
+    return successResponse(null, 'Logout successful')
   })
 
-  console.log('[LOGIN] Success for user:', user.username)
-  return Response.json(successResponse({ token, user: { userId: user.user_id, username: user.username, role: user.role } }, 'Login successful'))
-}
+  // ─── AUTHENTICATED: Get current user ────────────────────────────────────────
+  // Any authenticated user can fetch their own profile.
+  // Defined BEFORE /users/:id — otherwise Elysia would match 'me' as an :id param,
+  // parseInt('me') returns NaN, and Supabase returns no rows → 404.
+  .get('/users/me', async ({ user }) => {
+    assertUser(user)
 
-const logout: RouteHandler = async (request) => {
-  const user = await requireAuth(request)
-  assertUser(user)
-  await auditHelpers.logLogout(user.userId)
-  return Response.json(successResponse(null, 'Logout successful'))
-}
+    const { data, error } = await authenticatedSupabase
+      .from('user_accounts')
+      .select('user_id, username, role, is_active, last_login, created_at, updated_at')
+      .eq('user_id', user.userId)
+      .single()
 
-const me: RouteHandler = async (request) => {
-  const user = await requireAuth(request)
-  const { data, error } = await authenticatedSupabase
-    .from('user_accounts')
-    .select('user_id, username, role, is_active, last_login, created_at, updated_at')
-    .eq('user_id', user.userId)
-    .single()
-  if (error || !data) return notFound('User')
-  return Response.json(successResponse(data))
-}
+    if (error || !data) throwNotFoundError('User')
 
-const changePassword: RouteHandler = async (request) => {
-  const user = await requireAuth(request)
-  let body: { currentPassword?: string; newPassword?: string }
-  try { body = await request.json() } catch { return badRequest('Invalid JSON') }
+    return successResponse(data)
+  })
 
-  const { currentPassword, newPassword } = body
-  if (!currentPassword || !newPassword) return badRequest('currentPassword and newPassword are required')
-  if (newPassword.length < 6) return badRequest('New password must be at least 6 characters')
+  // ─── AUTHENTICATED: Change own password ─────────────────────────────────────
+  // Any authenticated user can change their own password.
+  // Unlike the admin reset endpoint, this verifies the current password first —
+  // the admin endpoint is a force-reset that skips this check intentionally.
+  .patch(
+    '/users/me/password',
+    async ({ body, user }) => {
+      assertUser(user)
 
-  const { data: dbUser, error } = await authenticatedSupabase
-    .from('user_accounts').select('password_hash').eq('user_id', user.userId).single()
-  if (error || !dbUser) return notFound('User')
+      const { currentPassword, newPassword } = body
 
-  const valid = await bcrypt.compare(currentPassword, dbUser.password_hash)
-  if (!valid) return unauthorized('Current password is incorrect')
+      const { data: currentUser, error: fetchError } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('password_hash')
+        .eq('user_id', user.userId)
+        .single()
 
-  const passwordHash = await bcrypt.hash(newPassword, 10)
-  const { error: updateError } = await authenticatedSupabase
-    .from('user_accounts').update({ password_hash: passwordHash, updated_at: new Date().toISOString() }).eq('user_id', user.userId)
-  if (updateError) throw new Error('Failed to update password')
+      if (fetchError || !currentUser) throwNotFoundError('User')
 
-  return Response.json(successResponse(null, 'Password changed successfully'))
-}
+      const isValid = await bcrypt.compare(currentPassword, currentUser!.password_hash)
+      if (!isValid) throwValidationError('Current password is incorrect')
 
-const list: RouteHandler = async (request) => {
-  await requireAdmin(request)
-  const url      = new URL(request.url)
-  const page     = parseInt(url.searchParams.get('page')      || '1')
-  const limit    = parseInt(url.searchParams.get('limit')     || '10')
-  const search   = url.searchParams.get('search')   ?? undefined
-  const role     = url.searchParams.get('role')     ?? undefined
-  const isActive = url.searchParams.get('is_active') ?? undefined
+      const passwordHash = await bcrypt.hash(newPassword, 10)
 
-  let countQ = authenticatedSupabase.from('user_accounts').select('*', { count: 'exact', head: true })
-  if (search)   countQ = countQ.ilike('username', `%${search}%`)
-  if (role)     countQ = countQ.eq('role', role)
-  if (isActive !== undefined) countQ = countQ.eq('is_active', isActive === 'true')
-  const { count, error: countErr } = await countQ
-  if (countErr) throw new Error('Failed to fetch user count')
+      const { error } = await authenticatedSupabase
+        .from('user_accounts')
+        .update({
+          password_hash: passwordHash,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', user.userId)
 
-  const from = (page - 1) * limit
-  const to   = page * limit - 1
-  let dataQ = authenticatedSupabase
-    .from('user_accounts')
-    .select('user_id, username, role, is_active, last_login, created_at, updated_at')
-    .order('created_at', { ascending: false })
-    .range(from, to)
-  if (search)   dataQ = dataQ.ilike('username', `%${search}%`)
-  if (role)     dataQ = dataQ.eq('role', role)
-  if (isActive !== undefined) dataQ = dataQ.eq('is_active', isActive === 'true')
-  const { data, error } = await dataQ
-  if (error) throw new Error('Failed to fetch users')
+      if (error) throw new AppError('Failed to update password', 'INTERNAL_ERROR', 500)
 
-  return Response.json(formatPaginationResponse({ data: (data || []) as unknown[], page, limit, total: count || 0 }))
-}
+      await auditHelpers.logPasswordChange(user.userId)
 
-const getById: RouteHandler = async (request, params) => {
-  await requireAdmin(request)
-  const userId = parseInt(params.id)
-  const { data, error } = await authenticatedSupabase
-    .from('user_accounts')
-    .select('user_id, username, role, is_active, last_login, created_at, updated_at')
-    .eq('user_id', userId).single()
-  if (error || !data) return notFound('User')
-  return Response.json(successResponse(data))
-}
+      return successResponse(null, 'Password changed successfully')
+    },
+    {
+      body: t.Object({
+        currentPassword: t.String({ minLength: 1 }),
+        newPassword: t.String({ minLength: 6 }),
+      }),
+    },
+  )
 
-const create: RouteHandler = async (request) => {
-  const user = await requireAdmin(request)
-  let body: { username?: string; password?: string; role?: string }
-  try { body = await request.json() } catch { return badRequest('Invalid JSON') }
+  // ─── ADMIN MIDDLEWARE ────────────────────────────────────────────────────────
+  // FIX #1 — requireAdmin() now uses .derive({ as: 'global' }, ...) internally,
+  // so the validated `user` context propagates into every route handler below.
+  // Without as:'global', user was scoped locally and arrived as undefined → 500.
+  .use(requireAdmin())
 
-  const { username, password, role } = body
-  if (!username || username.length < 3) return badRequest('username must be at least 3 characters')
-  if (!password || password.length < 6) return badRequest('password must be at least 6 characters')
-  if (!['admin', 'publisher', 'uploader'].includes(role || '')) return badRequest('role must be admin, publisher, or uploader')
+  // ─── ADMIN: List users ───────────────────────────────────────────────────────
+  .get('/users', async ({ query }) => {
+    const page = parseInt(query.page as string) || 1
+    const limit = parseInt(query.limit as string) || 10
+    const search = query.search as string | undefined
+    const role = query.role as string | undefined
+    const isActive = query.is_active as string | undefined
 
-  const { data: existing } = await authenticatedSupabase
-    .from('user_accounts').select('user_id').eq('username', username)
-  if (existing && existing.length > 0) return badRequest('Username already exists')
+    let countQuery = authenticatedSupabase
+      .from('user_accounts')
+      .select('*', { count: 'exact', head: true })
 
-  const passwordHash = await bcrypt.hash(password!, 10)
-  const { data, error } = await authenticatedSupabase
-    .from('user_accounts')
-    .insert({ username, password_hash: passwordHash, role, is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .select('user_id, username, role, is_active, created_at').single()
-  if (error || !data) throw new Error('Failed to create user')
+    if (search) countQuery = countQuery.ilike('username', `%${search}%`)
+    if (role) countQuery = countQuery.eq('role', role)
+    if (isActive !== undefined)
+      countQuery = countQuery.eq('is_active', isActive === 'true')
 
-  await auditHelpers.logUserAction(user.userId, 'CREATE', 'user_account', data.user_id, { created_by: user.userId, username, role })
-  return Response.json(successResponse(data, 'User created successfully'), { status: 201 })
-}
+    const { count, error: countError } = await countQuery
+    if (countError) throw new AppError('Failed to fetch user count', 'INTERNAL_ERROR', 500)
 
-const update: RouteHandler = async (request, params) => {
-  const user   = await requireAdmin(request)
-  const userId = parseInt(params.id)
-  let body: { username?: string; role?: string; is_active?: boolean }
-  try { body = await request.json() } catch { return badRequest('Invalid JSON') }
+    const from = (page - 1) * limit
+    const to = page * limit - 1
 
-  const { data: currentUser, error: fetchError } = await authenticatedSupabase
-    .from('user_accounts').select('*').eq('user_id', userId).single()
-  if (fetchError || !currentUser) return notFound('User')
+    let dataQuery = authenticatedSupabase
+      .from('user_accounts')
+      .select('user_id, username, role, is_active, last_login, created_at, updated_at')
+      .order('created_at', { ascending: false })
+      .range(from, to)
 
-  if (body.username && body.username !== currentUser.username) {
-    const { data: existing } = await authenticatedSupabase
-      .from('user_accounts').select('user_id').eq('username', body.username)
-    if (existing && existing.length > 0) return badRequest('Username already exists')
-  }
+    if (search) dataQuery = dataQuery.ilike('username', `%${search}%`)
+    if (role) dataQuery = dataQuery.eq('role', role)
+    if (isActive !== undefined)
+      dataQuery = dataQuery.eq('is_active', isActive === 'true')
 
-  const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
-  if (body.username)              updateData.username  = body.username
-  if (body.role)                  updateData.role      = body.role
-  if (body.is_active !== undefined) updateData.is_active = body.is_active
+    const { data, error } = await dataQuery
+    if (error) throw new AppError('Failed to fetch users', 'INTERNAL_ERROR', 500)
 
-  const { data, error } = await authenticatedSupabase
-    .from('user_accounts').update(updateData).eq('user_id', userId)
-    .select('user_id, username, role, is_active, updated_at').single()
-  if (error || !data) throw new Error('Failed to update user')
+    return formatPaginationResponse({
+      data: (data || []) as unknown[],
+      page,
+      limit,
+      total: count || 0,
+    })
+  })
 
-  if (body.role && body.role !== currentUser.role) {
-    await auditHelpers.logRoleChange(user.userId, userId, currentUser.role, body.role)
-  }
-  if (body.is_active !== undefined && body.is_active !== currentUser.is_active) {
-    await auditHelpers.logStatusChange(user.userId, 'user_account', userId,
-      currentUser.is_active ? 'active' : 'inactive', body.is_active ? 'active' : 'inactive')
-  }
-  await auditHelpers.logUserAction(user.userId, 'UPDATE', 'user_account', userId, { updated_by: user.userId, changes: body })
+  // ─── ADMIN: Get single user ──────────────────────────────────────────────────
+  .get(
+    '/users/:id',
+    async ({ params }) => {
+      const userId = parseInt(params.id)
 
-  return Response.json(successResponse(data, 'User updated successfully'))
-}
+      const { data, error } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('user_id, username, role, is_active, last_login, created_at, updated_at')
+        .eq('user_id', userId)
+        .single()
 
-const remove: RouteHandler = async (request, params) => {
-  const user   = await requireAdmin(request)
-  const userId = parseInt(params.id)
-  if (userId === user.userId) return badRequest('Cannot delete your own account')
+      if (error || !data) throwNotFoundError('User')
 
-  const { data: existingUser, error: fetchError } = await authenticatedSupabase
-    .from('user_accounts').select('user_id, username').eq('user_id', userId).single()
-  if (fetchError || !existingUser) return notFound('User')
+      return successResponse(data)
+    },
+    {
+      params: t.Object({ id: t.String() }),
+    },
+  )
 
-  const { error } = await authenticatedSupabase
-    .from('user_accounts').update({ is_active: false, updated_at: new Date().toISOString() }).eq('user_id', userId)
-  if (error) throw new Error('Failed to delete user')
+  // ─── ADMIN: Create user ──────────────────────────────────────────────────────
+  .post(
+    '/users',
+    async ({ body, user }) => {
+      // FIX #3 — throws AppError 401, not plain Error → correctly returns 401
+      assertUser(user)
 
-  await auditHelpers.logUserAction(user.userId, 'DELETE', 'user_account', userId, { deleted_by: user.userId, username: existingUser.username })
-  return Response.json(successResponse(null, 'User deleted successfully'))
-}
+      // FIX #5 — removed CreateUserSchema.parse(body). Body is already fully
+      // validated by Elysia's t.Object() below. A second Zod parse is redundant
+      // and throws an unhandled ZodError on mismatch → 500.
+      const { username, password, role } = body
 
-const resetPassword: RouteHandler = async (request, params) => {
-  const user   = await requireAdmin(request)
-  const userId = parseInt(params.id)
-  let body: { newPassword?: string }
-  try { body = await request.json() } catch { return badRequest('Invalid JSON') }
+      const { data: existingUsers } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('user_id')
+        .eq('username', username)
 
-  if (!body.newPassword || body.newPassword.length < 6) {
-    return badRequest('New password must be at least 6 characters long')
-  }
+      if (existingUsers && existingUsers.length > 0) {
+        throwValidationError('Username already exists')
+      }
 
-  const { data: existingUser, error: fetchError } = await authenticatedSupabase
-    .from('user_accounts').select('user_id, username').eq('user_id', userId).single()
-  if (fetchError || !existingUser) return notFound('User')
+      const passwordHash = await bcrypt.hash(password, 10)
 
-  const passwordHash = await bcrypt.hash(body.newPassword, 10)
-  const { error } = await authenticatedSupabase
-    .from('user_accounts').update({ password_hash: passwordHash, updated_at: new Date().toISOString() }).eq('user_id', userId)
-  if (error) throw new Error('Failed to reset password')
+      const { data, error } = await authenticatedSupabase
+        .from('user_accounts')
+        .insert({
+          username,
+          password_hash: passwordHash,
+          role,
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .select('user_id, username, role, is_active, created_at')
+        .single()
 
-  await auditHelpers.logUserAction(user.userId, 'PASSWORD_RESET', 'user_account', userId, { reset_by: user.userId, target_username: existingUser.username })
-  return Response.json(successResponse(null, 'Password reset successfully'))
-}
+      if (error || !data) throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
 
-export const userHandlers = { login, logout, me, changePassword, list, getById, create, update, remove, resetPassword }
+      await auditHelpers.logUserAction(user.userId, 'CREATE', 'user_account', data.user_id, {
+        created_by: user.userId,
+        username,
+        role,
+      })
+
+      return successResponse(data, 'User created successfully')
+    },
+    {
+      body: t.Object({
+        username: t.String({ minLength: 3, maxLength: 100 }),
+        password: t.String({ minLength: 6 }),
+        role: t.Union([
+          t.Literal('admin'),
+          t.Literal('publisher'),
+          t.Literal('uploader'),
+        ]),
+      }),
+    },
+  )
+
+  // ─── ADMIN: Update user ──────────────────────────────────────────────────────
+  .patch(
+    '/users/:id',
+    async ({ params, body, user }) => {
+      assertUser(user)
+      const userId = parseInt(params.id)
+
+      // FIX #5 — removed UpdateUserSchema.parse(body) for the same reason as above.
+      const { username, role, is_active } = body
+
+      const { data: currentUser, error: fetchError } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('*')
+        .eq('user_id', userId)
+        .single()
+
+      if (fetchError || !currentUser) throwNotFoundError('User')
+
+      if (username && username !== currentUser!.username) {
+        const { data: existingUsers } = await authenticatedSupabase
+          .from('user_accounts')
+          .select('user_id')
+          .eq('username', username)
+
+        if (existingUsers && existingUsers.length > 0) {
+          throwValidationError('Username already exists')
+        }
+      }
+
+      const updateData: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      }
+      if (username) updateData.username = username
+      if (role) updateData.role = role
+      if (is_active !== undefined) updateData.is_active = is_active
+
+      const { data, error } = await authenticatedSupabase
+        .from('user_accounts')
+        .update(updateData)
+        .eq('user_id', userId)
+        .select('user_id, username, role, is_active, updated_at')
+        .single()
+
+      if (error || !data) throw new AppError('Failed to update user', 'INTERNAL_ERROR', 500)
+
+      if (role && role !== currentUser!.role) {
+        await auditHelpers.logRoleChange(
+          user.userId,
+          userId,
+          currentUser!.role,
+          role,
+        )
+      }
+
+      if (is_active !== undefined && is_active !== currentUser!.is_active) {
+        await auditHelpers.logStatusChange(
+          user.userId,
+          'user_account',
+          userId,
+          currentUser!.is_active ? 'active' : 'inactive',
+          is_active ? 'active' : 'inactive',
+        )
+      }
+
+      await auditHelpers.logUserAction(user.userId, 'UPDATE', 'user_account', userId, {
+        updated_by: user.userId,
+        changes: { username, role, is_active },
+      })
+
+      return successResponse(data, 'User updated successfully')
+    },
+    {
+      params: t.Object({ id: t.String() }),
+      body: t.Object({
+        username: t.Optional(t.String({ minLength: 3, maxLength: 100 })),
+        role: t.Optional(
+          t.Union([
+            t.Literal('admin'),
+            t.Literal('publisher'),
+            t.Literal('uploader'),
+          ]),
+        ),
+        is_active: t.Optional(t.Boolean()),
+      }),
+    },
+  )
+
+  // ─── ADMIN: Delete (soft) user ───────────────────────────────────────────────
+  .delete(
+    '/users/:id',
+    async ({ params, user }) => {
+      assertUser(user)
+      const userId = parseInt(params.id)
+
+      if (userId === user.userId) {
+        throwValidationError('Cannot delete your own account')
+      }
+
+      const { data: existingUser, error: fetchError } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('user_id, username')
+        .eq('user_id', userId)
+        .single()
+
+      if (fetchError || !existingUser) throwNotFoundError('User')
+
+      const { error } = await authenticatedSupabase
+        .from('user_accounts')
+        .update({
+          is_active: false,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId)
+
+      if (error) throw new AppError('Failed to delete user', 'INTERNAL_ERROR', 500)
+
+      await auditHelpers.logUserAction(user.userId, 'DELETE', 'user_account', userId, {
+        deleted_by: user.userId,
+        username: existingUser!.username,
+      })
+
+      return successResponse(null, 'User deleted successfully')
+    },
+    {
+      params: t.Object({ id: t.String() }),
+    },
+  )
+
+  // ─── ADMIN: Reset password ───────────────────────────────────────────────────
+  .post(
+    '/users/:id/reset-password',
+    async ({ params, body, user }) => {
+      assertUser(user)
+      const userId = parseInt(params.id)
+
+      // FIX #5 — body is fully validated by t.Object() below; removed manual
+      // length check that was duplicating what Elysia already enforces.
+      const { newPassword } = body
+
+      const { data: existingUser, error: fetchError } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('user_id, username')
+        .eq('user_id', userId)
+        .single()
+
+      if (fetchError || !existingUser) throwNotFoundError('User')
+
+      const passwordHash = await bcrypt.hash(newPassword, 10)
+
+      const { error } = await authenticatedSupabase
+        .from('user_accounts')
+        .update({
+          password_hash: passwordHash,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId)
+
+      if (error) throw new AppError('Failed to reset password', 'INTERNAL_ERROR', 500)
+
+      await auditHelpers.logUserAction(
+        user.userId,
+        'PASSWORD_RESET',
+        'user_account',
+        userId,
+        {
+          reset_by: user.userId,
+          target_username: existingUser!.username,
+        },
+      )
+
+      return successResponse(null, 'Password reset successfully')
+    },
+    {
+      params: t.Object({ id: t.String() }),
+      body: t.Object({
+        newPassword: t.String({ minLength: 6 }),
+      }),
+    },
+  )

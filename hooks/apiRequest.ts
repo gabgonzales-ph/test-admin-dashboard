@@ -1,30 +1,28 @@
+// hooks/apiRequest.ts
 import { ApiResponse } from './types';
 
-/**
- * A helper function to make fetch requests to the API.
- * @template T The expected data type from the response.
- * @param endpoint The API endpoint to request (e.g., '/users').
- * @param options The standard fetch RequestInit options.
- * @returns A promise that resolves to the API response.
- */
 export async function apiRequest<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  serverCookies?: string   // pass from next/headers on server-side calls
 ): Promise<ApiResponse<T>> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-  
+
   const headers = new Headers(options.headers);
+
   if (!headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  // On server: forward the cookie header explicitly
+  // On client: credentials:'include' makes the browser send it automatically
+  if (serverCookies) {
+    headers.set('Cookie', serverCookies);
   }
 
   const response = await fetch(`/api${endpoint}`, {
     ...options,
     headers,
+    credentials: 'include',   // browser sends HttpOnly cookie automatically
   });
 
   const data = await response.json();

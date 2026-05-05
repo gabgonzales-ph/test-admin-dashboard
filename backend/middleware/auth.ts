@@ -1,72 +1,92 @@
 // backend/middleware/auth.ts
-// Replaces Elysia's authMiddleware, requireAdmin, requireAdminOrPublisher.
-// Uses the existing lib/auth.ts verifyToken (jose-based) — no Elysia dependency.
 
+import { Elysia } from 'elysia'
+import { jwt } from '@elysiajs/jwt'
+import { bearer } from '@elysiajs/bearer'
 import { verifyToken, type AuthUser } from '@/lib/auth'
-import { cookies }                    from 'next/headers'
+import { authenticatedSupabase } from '@/backend/config/database'
+import { AppError } from '@/backend/middleware/error'
+import { cookies } from 'next/headers'
 
-// ─── errors ───────────────────────────────────────────────────────────────────
+export type { AuthUser }
 
-export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) {
-    super(message)
-  }
+// ─── Assertion helper ─────────────────────────────────────────────────────────
+
+export function assertUser(user: AuthUser | null | undefined): asserts user is AuthUser {
+  if (!user) throw new AppError('Unauthorized', 'AUTHENTICATION_ERROR', 401)
 }
 
-export function throwAuthError(message = 'Authentication required'): never {
-  throw new ApiError(401, 'UNAUTHORIZED', message)
-}
+// ─── Function-based helpers (original API — for direct handler use) ───────────
 
-export function throwForbiddenError(message = 'Insufficient permissions'): never {
-  throw new ApiError(403, 'FORBIDDEN', message)
-}
-
-// ─── token extraction ─────────────────────────────────────────────────────────
-
-/** Reads token from Authorization header first, falls back to httpOnly cookie. */
 async function extractToken(request: Request): Promise<string | undefined> {
   const auth = request.headers.get('authorization')
   if (auth?.startsWith('Bearer ')) return auth.slice(7)
-
   const cookieStore = await cookies()
   return cookieStore.get('token')?.value
 }
 
-// ─── public helpers ───────────────────────────────────────────────────────────
-
-/**
- * Resolve the authenticated user from the request.
- * Returns null if unauthenticated (use requireAuth if you want to throw instead).
- */
 export async function getUser(request: Request): Promise<AuthUser | null> {
   const token = await extractToken(request)
   return verifyToken(token)
 }
 
-/** Like getUser but throws 401 if not authenticated. */
-export async function requireAuth(request: Request): Promise<AuthUser> {
-  const user = await getUser(request)
-  if (!user) throwAuthError()
-  return user!
+// ─── Elysia middleware ────────────────────────────────────────────────────────
+// authMiddleware resolves the user from Bearer token or cookie and injects
+// it into ctx. Does NOT throw if unauthenticated — use role guards for that.
+
+export const authMiddleware = new Elysia({ name: 'auth' })
+  .use(jwt({
+    name: 'jwt',
+    secret: process.env.JWT_SECRET || 'super-secret-jwt-key',
+  }))
+  .use(bearer())
+  .derive({ as: 'global' }, async ({ bearer, request }) => {
+    let token: string | undefined = bearer
+
+    if (!token) {
+      const cookieHeader = request.headers.get('cookie')
+      if (cookieHeader) {
+        const match = cookieHeader.match(/token=([^;]+)/)
+        token = match ? match[1] : undefined
+      }
+    }
+
+    if (!token) return { user: null as AuthUser | null, token: null }
+
+    const user = await verifyToken(token)
+    if (!user) return { user: null as AuthUser | null, token: null }
+
+    console.log('[AUTH] Token verified for user:', user.username)
+    return { user, authenticatedSupabase, token }
+  })
+
+// ─── Role guards ──────────────────────────────────────────────────────────────
+// Math.random() in the name prevents Elysia's plugin registry from
+// deduplicating guards that have different allowedRoles but identical
+// structure. Without it, all guards collapse to the first one registered.
+
+const makeRoleGuard = (allowedRoles: AuthUser['role'][]) => {
+  const roles = [...allowedRoles]
+  return new Elysia({ name: `role-guard-${roles.join('-')}-${Math.random()}` })
+    .onBeforeHandle({ as: 'global' }, (ctx: any) => {
+      const user: AuthUser | null = ctx.user
+      if (!user) {
+        ctx.set.status = 401
+        throw new AppError('No authorization token provided', 'AUTHENTICATION_ERROR', 401)
+      }
+      if (!roles.includes(user.role)) {
+        ctx.set.status = 403
+        throw new AppError(
+          `Access denied. Required roles: ${roles.join(', ')}`,
+          'AUTHORIZATION_ERROR',
+          403,
+        )
+      }
+    })
 }
 
-/** Throws 403 if the authenticated user is not an admin. */
-export async function requireAdmin(request: Request): Promise<AuthUser> {
-  const user = await requireAuth(request)
-  if (user.role !== 'admin') throwForbiddenError('Admin access required')
-  return user
-}
-
-/** Throws 403 if the authenticated user is not an admin or publisher. */
-export async function requireAdminOrPublisher(request: Request): Promise<AuthUser> {
-  const user = await requireAuth(request)
-  if (user.role !== 'admin' && user.role !== 'publisher') {
-    throwForbiddenError('Admin or Publisher access required')
-  }
-  return user
-}
-
-/** Assertion helper — narrows null away (mirrors the old assertUser). */
-export function assertUser(user: AuthUser | null): asserts user is AuthUser {
-  if (!user) throwAuthError()
-}
+export const requireAuth             = () => makeRoleGuard(['admin', 'publisher', 'uploader'])
+export const requireAdmin            = () => makeRoleGuard(['admin'])
+export const requireAdminOrPublisher = () => makeRoleGuard(['admin', 'publisher'])
+export const requireAdminOrUploader  = () => makeRoleGuard(['admin', 'publisher', 'uploader'])
+export const requireAnyRole          = () => makeRoleGuard(['admin', 'publisher', 'uploader'])

@@ -1,4 +1,5 @@
-//admin-spc-website-main\hooks\useFormsApi.ts
+// hooks/useFormsApi.ts
+
 import { useCallback } from 'react'
 import useApi from './useApi'
 import { apiRequest } from './apiRequest'
@@ -16,7 +17,6 @@ export interface FormDocument {
   id:          number
   category:    FormCategory
   title:       string
-  description: string | null
   date_issued: string | null
   year:        number | null
   file_url:    string | null
@@ -78,12 +78,11 @@ export function useGetFormDocument() {
 
 export function useCreateFormDocument() {
   const apiFunction = useCallback(async (body: {
-    category:     FormCategory
-    title:        string
-    description?: string
-    date_issued:  string | null
-    file_url:     string | null
-    status?:      FormStatus
+    category:    FormCategory
+    title:       string
+    date_issued: string | null
+    file_url:    string | null
+    status?:     FormStatus
   }) => {
     return apiRequest('/forms', {
       method: 'POST',
@@ -96,12 +95,11 @@ export function useCreateFormDocument() {
 
 export function useUpdateFormDocument() {
   const apiFunction = useCallback(async (id: number, body: {
-    category?:    FormCategory
-    title?:       string
-    description?: string
+    category?:   FormCategory
+    title?:      string
     date_issued?: string | null
-    file_url?:    string | null
-    status?:      FormStatus
+    file_url?:   string | null
+    status?:     FormStatus
   }) => {
     return apiRequest(`/forms/${id}`, {
       method: 'PATCH',

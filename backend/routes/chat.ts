@@ -1,10 +1,7 @@
 // backend/routes/chat.ts
 import { Elysia, t } from 'elysia'
 
-// 1. Get the public client from the new safe location
 import { supabase } from '@/lib/supabase/client' 
-
-// 2. Get the admin/authenticated client from the server-only config
 import { authenticatedSupabase } from '@/backend/config/database'
 
 import { authMiddleware, requireAdminOrPublisher } from '@/backend/middleware/auth'
@@ -21,17 +18,13 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   // FAQ PUBLIC ROUTES
   // ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──
 
-  .get('/faqs', async ({ query }) => {
-    const service_id  = query.service_id  ? parseInt(query.service_id  as string) : null
-    const category_id = query.category_id ? parseInt(query.category_id as string) : null
+  .get('/faqs', async () => {
+    const { data, error } = await supabase
+      .from('faqs')
+      .select('*')
+      .order('faq_id', { ascending: true })
 
-    let q = supabase.from('faqs').select('*').order('faq_id', { ascending: true })
-    if (service_id)  q = q.eq('service_id',  service_id)
-    if (category_id) q = q.eq('category_id', category_id)
-
-    const { data, error } = await q
     if (error) throw new Error('Failed to fetch FAQs')
-
     return successResponse(data ?? [])
   })
 
@@ -100,7 +93,6 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   // ── FAQ MUTATIONS ────────────────────────────
 
   .post('/faqs', async ({ body, user }) => {
-    // 1. Guard Clause
     if (!user) throw new Error('Unauthorized: User not found')
 
     const validated = CreateFAQSchema.parse(body)
@@ -108,19 +100,16 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     const { data, error } = await authenticatedSupabase
       .from('faqs')
       .insert({
-        question:    validated.question,
-        answer:      validated.answer,
-        service_id:  validated.service_id  ?? null,
-        category_id: validated.category_id ?? null,
-        created_at:  new Date().toISOString(),
-        updated_at:  new Date().toISOString(),
+        question:   validated.question,
+        answer:     validated.answer,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       })
       .select('*')
       .single()
 
     if (error || !data) throw new Error('Failed to create FAQ')
 
-    // 2. Use ! after await
     await auditHelpers.logUserAction(user!.userId, 'CREATE', 'faq', data.faq_id, {
       created_by: user!.userId,
       question:   validated.question,
@@ -129,10 +118,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     return successResponse(data, 'FAQ created successfully')
   }, {
     body: t.Object({
-      question:    t.String(),
-      answer:      t.String(),
-      service_id:  t.Nullable(t.Number()),
-      category_id: t.Nullable(t.Number()),
+      question: t.String(),
+      answer:   t.String(),
     })
   })
 
@@ -165,10 +152,8 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   }, {
     params: t.Object({ id: t.String() }),
     body: t.Object({
-      question:    t.Optional(t.String()),
-      answer:      t.Optional(t.String()),
-      service_id:  t.Optional(t.Nullable(t.Number())),
-      category_id: t.Optional(t.Nullable(t.Number())),
+      question: t.Optional(t.String()),
+      answer:   t.Optional(t.String()),
     })
   })
 

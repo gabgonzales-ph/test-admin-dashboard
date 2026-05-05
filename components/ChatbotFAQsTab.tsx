@@ -15,11 +15,9 @@ interface ChatbotFAQsTabProps { userRole?: UserRole }
 interface FAQFormData {
   question: string;
   answer: string;
-  service_id: string;
-  category_id: string;
 }
 
-const EMPTY_FORM: FAQFormData = { question: '', answer: '', service_id: '', category_id: '' };
+const EMPTY_FORM: FAQFormData = { question: '', answer: '' };
 
 export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
   const [faqs, setFaqs]               = useState<FAQ[]>([]);
@@ -63,10 +61,8 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
   function openEdit(faq: FAQ) {
     setModalMode('edit');
     setFormData({
-      question:    faq.question,
-      answer:      faq.answer,
-      service_id:  faq.service_id  != null ? String(faq.service_id)  : '',
-      category_id: faq.category_id != null ? String(faq.category_id) : '',
+      question: faq.question,
+      answer:   faq.answer,
     });
     setSelectedFaq(faq);
     setFormError('');
@@ -85,10 +81,8 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
     }
 
     const payload: CreateFAQPayload = {
-      question:    formData.question.trim(),
-      answer:      formData.answer.trim(),
-      service_id:  formData.service_id  ? Number(formData.service_id)  : null,
-      category_id: formData.category_id ? Number(formData.category_id) : null,
+      question: formData.question.trim(),
+      answer:   formData.answer.trim(),
     };
 
     if (modalMode === 'create') {
@@ -175,8 +169,6 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                   <th className="text-left px-6 py-3 font-semibold text-gray-600 w-8">#</th>
                   <th className="text-left px-6 py-3 font-semibold text-gray-600 w-1/3">Question</th>
                   <th className="text-left px-6 py-3 font-semibold text-gray-600">Answer</th>
-                  <th className="text-left px-6 py-3 font-semibold text-gray-600 w-24">Service ID</th>
-                  <th className="text-left px-6 py-3 font-semibold text-gray-600 w-28">Category ID</th>
                   <th className="text-right px-6 py-3 font-semibold text-gray-600 w-24">Actions</th>
                 </tr>
               </thead>
@@ -189,12 +181,6 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                     </td>
                     <td className="px-6 py-4 text-gray-600 max-w-sm">
                       <p className="line-clamp-2">{faq.answer}</p>
-                    </td>
-                    <td className="px-6 py-4 text-gray-500">
-                      {faq.service_id ?? <span className="text-gray-300">—</span>}
-                    </td>
-                    <td className="px-6 py-4 text-gray-500">
-                      {faq.category_id ?? <span className="text-gray-300">—</span>}
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end space-x-1">
@@ -277,32 +263,6 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                     rows={5}
                     className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 text-sm resize-none"
                   />
-                </div>
-
-                {/* Service ID + Category ID */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Service ID</label>
-                    <input
-                      type="number"
-                      value={formData.service_id}
-                      onChange={e => setFormData(p => ({ ...p, service_id: e.target.value }))}
-                      disabled={isLoading}
-                      placeholder="Optional"
-                      className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">Category ID</label>
-                    <input
-                      type="number"
-                      value={formData.category_id}
-                      onChange={e => setFormData(p => ({ ...p, category_id: e.target.value }))}
-                      disabled={isLoading}
-                      placeholder="Optional"
-                      className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 text-sm"
-                    />
-                  </div>
                 </div>
 
                 {/* Error */}

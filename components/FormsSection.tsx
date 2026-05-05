@@ -1,3 +1,5 @@
+// components/FormsSection.tsx
+
 "use client"
 
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -106,10 +108,10 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
   // ─── Data ──────────────────────────────────────────────────────────────────
 
   const documents: FormDocument[] = (() => {
-    const raw = getDocsApi.data as { data?: FormDocument[] } | FormDocument[] | null
+    const raw = getDocsApi.data
     if (!raw) return []
-    if (Array.isArray(raw)) return raw
-    return raw.data ?? []
+    if (Array.isArray(raw)) return raw as FormDocument[]
+    return ((raw as any).data ?? []) as FormDocument[]
   })()
 
   const { execute: executeGetDocs } = getDocsApi
@@ -392,7 +394,6 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
                               <span>{new Date(doc.date_issued).toLocaleDateString()}</span>
                             )}
                             {doc.year && <span>· {doc.year}</span>}
-                            <span>· {CATEGORIES.find(c => c.id === doc.category)?.label}</span>
                           </div>
                         </div>
                         <span className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border capitalize ${

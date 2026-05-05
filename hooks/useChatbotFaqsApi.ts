@@ -19,42 +19,33 @@ async function apiFetch<T>(
     ...options,
   });
   const json = await res.json();
-  
+
   if (!res.ok || !json.success) {
-    // Adding success: false to match the expected ApiResponse structure on failure
-    throw { 
-      success: false, 
-      error: { message: json?.error?.message ?? 'Request failed' } 
+    throw {
+      success: false,
+      error: { message: json?.error?.message ?? 'Request failed' },
     };
   }
 
-  // Adding success: true to satisfy the ApiResponse<T> type requirement
-  return { 
-    success: true, 
-    data: json.data, 
-    pagination: json.meta?.pagination ?? null 
+  return {
+    success: true,
+    data: json.data,
+    pagination: json.meta?.pagination ?? null,
   };
 }
 
-// ── GET /api/chat/faqs ──────────────────────────────────────────────────────
+// ── GET /api/chat/faqs ─────────────────────────────────────────────────
 
-function fetchFaqs(params?: { service_id?: number; category_id?: number }): Promise<ApiResponse<FAQ[]>> {
-  const qs = new URLSearchParams();
-  if (params?.service_id)  qs.set('service_id',  String(params.service_id));
-  if (params?.category_id) qs.set('category_id', String(params.category_id));
-  const query = qs.toString() ? `?${qs.toString()}` : '';
-  return apiFetch<FAQ[]>(`/api/chat/faqs${query}`);
+function fetchFaqs(): Promise<ApiResponse<FAQ[]>> {
+  return apiFetch<FAQ[]>('/api/chat/faqs');
 }
 
 export function useGetFaqs() {
-  const fn = useCallback(
-    (params?: { service_id?: number; category_id?: number }) => fetchFaqs(params),
-    []
-  );
-  return useApi<FAQ[], [params?: { service_id?: number; category_id?: number }]>(fn);
+  const fn = useCallback(() => fetchFaqs(), []);
+  return useApi<FAQ[], []>(fn);
 }
 
-// ── POST /api/chat/faqs ─────────────────────────────────────────────────────
+// ── POST /api/chat/faqs ────────────────────────────────────────────────
 
 function createFaq(payload: CreateFAQPayload): Promise<ApiResponse<FAQ>> {
   return apiFetch<FAQ>('/api/chat/faqs', {
@@ -68,7 +59,7 @@ export function useCreateFaq() {
   return useApi<FAQ, [CreateFAQPayload]>(fn);
 }
 
-// ── PUT /api/chat/faqs/:id ──────────────────────────────────────────────────
+// ── PUT /api/chat/faqs/:id ─────────────────────────────────────────────
 
 function updateFaq(id: number, payload: UpdateFAQPayload): Promise<ApiResponse<FAQ>> {
   return apiFetch<FAQ>(`/api/chat/faqs/${id}`, {
@@ -82,7 +73,7 @@ export function useUpdateFaq() {
   return useApi<FAQ, [number, UpdateFAQPayload]>(fn);
 }
 
-// ── DELETE /api/chat/faqs/:id ───────────────────────────────────────────────
+// ── DELETE /api/chat/faqs/:id ──────────────────────────────────────────
 
 function deleteFaq(id: number): Promise<ApiResponse<FAQ>> {
   return apiFetch<FAQ>(`/api/chat/faqs/${id}`, { method: 'DELETE' });
