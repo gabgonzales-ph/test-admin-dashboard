@@ -14,11 +14,4 @@ export * from "./feedback";
 export * from "./banners";
 export * from "./auditLogs";
 
-export * from "./transparency/budgets";
-export * from "./transparency/expenditures";
-export * from "./transparency/procurements";
-
-export * from "./transparency/resolutions";
-export * from "./transparency/reports";
-export * from "./transparency/datasets";
 export * from "./publications"
