@@ -130,12 +130,19 @@ export const userRoutes = new Elysia()
   // ─── AUTH MIDDLEWARE ─────────────────────────────────────────────────────────
   .use(authMiddleware)
 
-  // ─── AUTHENTICATED: Logout ──────────────────────────────────────────────────
-  .post('/users/logout', async ({ user }) => {
+// ─── AUTHENTICATED: Logout ──────────────────────────────────────────────────
+.post(
+  '/users/logout',
+  async ({ body, user }) => {
     assertUser(user)
-    await auditHelpers.logLogout(user.userId)
+    const reason = (body as { reason?: string })?.reason ?? 'manual'
+    await auditHelpers.logUserAction(user.userId, 'LOGOUT', 'user_account', user.userId, { reason })
     return successResponse(null, 'Logout successful')
-  })
+  },
+  {
+    body: t.Optional(t.Object({ reason: t.Optional(t.String()) })),
+  }
+)
 
   // ─── AUTHENTICATED: Get current user ────────────────────────────────────────
   .get('/users/me', async ({ user }) => {
