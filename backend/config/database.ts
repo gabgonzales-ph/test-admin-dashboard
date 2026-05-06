@@ -1,5 +1,7 @@
-import { createClient } from '@supabase/supabase-js'
 //admin-spc-website-main\backend\config\database.ts
+
+import { createClient } from '@supabase/supabase-js'
+
 
 // Crash early with a clear message if this file reaches the browser
 if (typeof window !== 'undefined') {

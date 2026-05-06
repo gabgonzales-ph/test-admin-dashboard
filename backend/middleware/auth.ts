@@ -1,7 +1,7 @@
 // backend/middleware/auth.ts
 
 import { Elysia } from 'elysia'
-import { jwt } from '@elysiajs/jwt'
+import { jwtPlugin } from '@/backend/config/jwt'
 import { bearer } from '@elysiajs/bearer'
 import { verifyToken, type AuthUser } from '@/lib/auth'
 import { authenticatedSupabase } from '@/backend/config/database'
@@ -35,11 +35,9 @@ export async function getUser(request: Request): Promise<AuthUser | null> {
 // it into ctx. Does NOT throw if unauthenticated — use role guards for that.
 
 export const authMiddleware = new Elysia({ name: 'auth' })
-  .use(jwt({
-    name: 'jwt',
-    secret: process.env.JWT_SECRET || 'super-secret-jwt-key',
-  }))
+  .use(jwtPlugin)  // ← was: jwt({ name: 'jwt', secret: ... })
   .use(bearer())
+
   .derive({ as: 'global' }, async ({ bearer, request }) => {
     let token: string | undefined = bearer
 

@@ -1,12 +1,7 @@
 // backend/routes/users.ts
 
 import { Elysia, t } from 'elysia'
-
-// authenticatedSupabase is the service-role client — the only one needed in backend routes.
-// Do NOT import from @/lib/supabase/client here — that's the anon-key client and
-// will silently fail under RLS for admin operations.
 import { authenticatedSupabase } from '@/backend/config/database'
-
 import {
   authMiddleware,
   requireAdmin,
@@ -18,31 +13,23 @@ import {
   throwValidationError,
   throwNotFoundError,
   throwAuthenticationError,
-  AppError,                   // FIX #3 — needed so assertUser can throw a typed AppError
+  AppError,
 } from '@/backend/middleware/error'
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 import * as bcrypt from 'bcryptjs'
-
-// FIX #2 — jwt is NOT registered here. It is already registered on the root
-// Elysia app (elysia.ts) and inside authMiddleware. Registering it a third time
-// on this sub-instance causes plugin-scope conflicts where jwt.verify() can
-// silently return false, making every request appear unauthenticated.
+import { jwtPlugin } from '@/backend/config/jwt'
 
 export const userRoutes = new Elysia()
   .use(errorHandler)
+  .use(jwtPlugin)
 
   // ─── PUBLIC: Login ──────────────────────────────────────────────────────────
-  // No auth middleware here — this is the endpoint that *issues* the token.
   .post(
     '/users/login',
     async ({ body, jwt, request }) => {
       try {
         console.log('[LOGIN] Starting login attempt for username:', body.username)
-
-        // FIX #5 — removed manual LoginSchema.parse(body). Elysia's t.Object()
-        // below already validates and types body. Double-parsing with Zod can
-        // throw a ZodError that bypasses the AppError error handler → 500.
         const { username, password } = body
         console.log('[LOGIN] Schema validation passed')
 
@@ -141,22 +128,16 @@ export const userRoutes = new Elysia()
   )
 
   // ─── AUTH MIDDLEWARE ─────────────────────────────────────────────────────────
-  // All routes below this line require a valid JWT (Bearer token or cookie).
   .use(authMiddleware)
 
   // ─── AUTHENTICATED: Logout ──────────────────────────────────────────────────
   .post('/users/logout', async ({ user }) => {
-    // FIX #3 — assertUser now throws AppError('Unauthorized', 'AUTHENTICATION_ERROR', 401)
-    // instead of a plain Error. The error handler correctly returns 401 instead of 500.
     assertUser(user)
     await auditHelpers.logLogout(user.userId)
     return successResponse(null, 'Logout successful')
   })
 
   // ─── AUTHENTICATED: Get current user ────────────────────────────────────────
-  // Any authenticated user can fetch their own profile.
-  // Defined BEFORE /users/:id — otherwise Elysia would match 'me' as an :id param,
-  // parseInt('me') returns NaN, and Supabase returns no rows → 404.
   .get('/users/me', async ({ user }) => {
     assertUser(user)
 
@@ -172,9 +153,6 @@ export const userRoutes = new Elysia()
   })
 
   // ─── AUTHENTICATED: Change own password ─────────────────────────────────────
-  // Any authenticated user can change their own password.
-  // Unlike the admin reset endpoint, this verifies the current password first —
-  // the admin endpoint is a force-reset that skips this check intentionally.
   .patch(
     '/users/me/password',
     async ({ body, user }) => {
@@ -218,9 +196,6 @@ export const userRoutes = new Elysia()
   )
 
   // ─── ADMIN MIDDLEWARE ────────────────────────────────────────────────────────
-  // FIX #1 — requireAdmin() now uses .derive({ as: 'global' }, ...) internally,
-  // so the validated `user` context propagates into every route handler below.
-  // Without as:'global', user was scoped locally and arrived as undefined → 500.
   .use(requireAdmin())
 
   // ─── ADMIN: List users ───────────────────────────────────────────────────────
@@ -293,12 +268,8 @@ export const userRoutes = new Elysia()
   .post(
     '/users',
     async ({ body, user }) => {
-      // FIX #3 — throws AppError 401, not plain Error → correctly returns 401
       assertUser(user)
 
-      // FIX #5 — removed CreateUserSchema.parse(body). Body is already fully
-      // validated by Elysia's t.Object() below. A second Zod parse is redundant
-      // and throws an unhandled ZodError on mismatch → 500.
       const { username, password, role } = body
 
       const { data: existingUsers } = await authenticatedSupabase
@@ -355,7 +326,6 @@ export const userRoutes = new Elysia()
       assertUser(user)
       const userId = parseInt(params.id)
 
-      // FIX #5 — removed UpdateUserSchema.parse(body) for the same reason as above.
       const { username, role, is_active } = body
 
       const { data: currentUser, error: fetchError } = await authenticatedSupabase
@@ -394,12 +364,7 @@ export const userRoutes = new Elysia()
       if (error || !data) throw new AppError('Failed to update user', 'INTERNAL_ERROR', 500)
 
       if (role && role !== currentUser!.role) {
-        await auditHelpers.logRoleChange(
-          user.userId,
-          userId,
-          currentUser!.role,
-          role,
-        )
+        await auditHelpers.logRoleChange(user.userId, userId, currentUser!.role, role)
       }
 
       if (is_active !== undefined && is_active !== currentUser!.is_active) {
@@ -483,8 +448,6 @@ export const userRoutes = new Elysia()
       assertUser(user)
       const userId = parseInt(params.id)
 
-      // FIX #5 — body is fully validated by t.Object() below; removed manual
-      // length check that was duplicating what Elysia already enforces.
       const { newPassword } = body
 
       const { data: existingUser, error: fetchError } = await authenticatedSupabase
