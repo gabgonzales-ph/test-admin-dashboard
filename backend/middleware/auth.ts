@@ -2,7 +2,6 @@
 
 import { Elysia } from 'elysia'
 import { jwtPlugin } from '@/backend/config/jwt'
-import { bearer } from '@elysiajs/bearer'
 import { verifyToken, type AuthUser } from '@/lib/auth'
 import { authenticatedSupabase } from '@/backend/config/database'
 import { AppError } from '@/backend/middleware/error'
@@ -41,11 +40,14 @@ export async function getUser(request: Request): Promise<AuthUser | null> {
 
 export const authMiddleware = new Elysia({ name: 'auth' })
   .use(jwtPlugin)
-  .use(bearer())
-  // Kept as 'global' so the user context is available to all subsequent routes using this middleware
-  .derive({ as: 'global' }, async ({ bearer, request }) => {
-    let token: string | undefined = bearer
+  .derive({ as: 'global' }, async ({ request }) => {
+    let token: string | undefined
 
+    // Try Authorization header first
+    const auth = request.headers.get('authorization')
+    if (auth?.startsWith('Bearer ')) token = auth.slice(7)
+
+    // Fall back to cookie
     if (!token) {
       const cookieHeader = request.headers.get('cookie')
       if (cookieHeader) {
