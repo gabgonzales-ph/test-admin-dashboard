@@ -3,32 +3,15 @@
 import { useEffect, useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
-  FileText,
-  Newspaper,
-  Image as ImageIcon,
-  TrendingUp,
-  LucideIcon,
-  Users,
-  Activity,
-  Eye,
-  Edit,
-  Trash2,
-  Plus,
-  FolderTree,
-  Upload,
+  FileText, Newspaper, Image as ImageIcon, TrendingUp, LucideIcon,
+  Users, Activity, Eye, Edit, Trash2, Plus, FolderTree, Upload,
 } from "lucide-react";
-import { UserRole } from "@/context/AuthContext";
-import { RoleGate, getUserCapabilities } from "@/components/RoleBasedAccess";
+import { useAuth } from "@/context/AuthContext";
 import {
-  useGetArticlesManage,
-  useGetBannersManage,
-  useGetAuditLogs,
-  useGetUsers,
-  useGetCategories,
-  useGetDisclosureDocuments,
+  useGetArticlesManage, useGetBannersManage, useGetAuditLogs,
+  useGetUsers, useGetCategories, useGetDisclosureDocuments,
 } from "@/hooks";
 
-// --- TYPES ---
 type StatCardData = {
   icon: LucideIcon;
   title: string;
@@ -61,7 +44,6 @@ interface DashboardStats {
 
 interface DashboardOverviewProps {
   setActiveSection: (section: string) => void;
-  userRole?: UserRole;
 }
 
 const colorMap = {
@@ -72,8 +54,15 @@ const colorMap = {
   indigo: { bg: "bg-indigo-100", text: "text-indigo-600" },
 };
 
-export default function DashboardOverview({ userRole, setActiveSection }: DashboardOverviewProps) {
-  const capabilities = getUserCapabilities(userRole);
+export default function DashboardOverview({ setActiveSection }: DashboardOverviewProps) {
+  const { user, hasPermission, isAdmin } = useAuth();
+
+  const canManageNews        = hasPermission('news');
+  const canManageBanners     = hasPermission('banners');
+  const canManageCategories  = hasPermission('categories');
+  const canManageDisclosure  = hasPermission('disclosure-portal');
+  const canManageUsers       = isAdmin();
+
   const [auditLogs,      setAuditLogs]      = useState<AuditLog[]>([]);
   const [currentPage,    setCurrentPage]    = useState(1);
   const [totalPages,     setTotalPages]     = useState(1);
@@ -111,7 +100,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
     }
 
     if (currentPage === 1) {
-      if (userRole === 'admin') {
+      if (canManageUsers) {
         const [usersResponse, categoriesResponse, disclosureResponse] = await Promise.all([
           getUsersApi.execute(),
           getCategoriesApi.execute(),
@@ -119,11 +108,11 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
         ]);
         setDashboardStats(prev => ({
           ...prev,
-          total_users:                usersResponse?.pagination?.total    || 0,
+          total_users:                usersResponse?.pagination?.total     || 0,
           total_categories:           categoriesResponse?.pagination?.total || 0,
           total_disclosure_documents: disclosureResponse?.pagination?.total || 0,
         }));
-      } else if (userRole === 'uploader') {
+      } else if (canManageDisclosure) {
         const disclosureResponse = await getDisclosureApi.execute();
         setDashboardStats(prev => ({
           ...prev,
@@ -132,7 +121,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
       }
       setIsLoadingStats(false);
     }
-  }, [userRole, currentPage]);
+  }, [currentPage, canManageUsers, canManageDisclosure]);
 
   useEffect(() => { fetchDashboardData(); }, [fetchDashboardData]);
 
@@ -144,37 +133,40 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
   const getStatsCards = (): StatCardData[] => {
     const cards: StatCardData[] = [];
 
-    if (userRole === 'admin' || userRole === 'uploader') {
+    if (canManageDisclosure) {
       cards.push({
         icon:      FileText,
-        title:     userRole === 'admin' ? "Active Documents" : "My Documents",
+        title:     canManageUsers ? "Active Documents" : "My Documents",
         value:     dashboardStats.total_disclosure_documents?.toString() || "0",
-        subtitle:  userRole === 'admin' ? "Active disclosure documents" : "Your uploaded documents",
+        subtitle:  canManageUsers ? "Active disclosure documents" : "Your uploaded documents",
         colorName: "green",
         loading:   isLoadingStats,
       });
     }
 
-    cards.push(
-      {
+    if (canManageNews) {
+      cards.push({
         icon:      Newspaper,
         title:     "Published Articles",
         value:     dashboardStats.total_articles?.toString() || "0",
         subtitle:  "Total articles",
         colorName: "blue",
         loading:   isLoadingStats,
-      },
-      {
+      });
+    }
+
+    if (canManageBanners) {
+      cards.push({
         icon:      ImageIcon,
         title:     "Active Banners",
         value:     dashboardStats.active_banners?.toString() || "0",
         subtitle:  "On homepage carousel",
         colorName: "purple",
         loading:   isLoadingStats,
-      }
-    );
+      });
+    }
 
-    if (userRole === 'admin') {
+    if (canManageUsers) {
       cards.push(
         {
           icon:      Users,
@@ -258,9 +250,11 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
       >
         <h1 className="text-3xl font-bold mb-2">Welcome back! 👋</h1>
         <p className="text-blue-100">
-          {userRole === 'admin'     && "You have full access to all system features."}
-          {userRole === 'publisher' && "You can create, edit, and publish content."}
-          {userRole === 'uploader'  && "You can create and manage your content submissions."}
+          {canManageUsers
+            ? "You have full access to all system features."
+            : canManageNews
+            ? "You can create, edit, and publish content."
+            : "You can create and manage your content submissions."}
         </p>
       </motion.div>
 
@@ -376,27 +370,27 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
         >
           <h3 className="text-xl font-bold text-gray-900 mb-6">Quick Actions</h3>
           <div className="space-y-3">
-            <RoleGate allowedRoles={['admin', 'uploader']} userRole={userRole}>
+            {canManageDisclosure && (
               <button
-                disabled={!capabilities.canCreate}
                 onClick={() => setActiveSection("disclosure-portal")}
-                className={`w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}
+                className="w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2"
               >
                 <Plus className="w-5 h-5" />
                 Add Disclosure Document
               </button>
-            </RoleGate>
+            )}
 
-            <button
-              disabled={!capabilities.canCreate}
-              onClick={() => setActiveSection("news")}
-              className={`w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${!capabilities.canCreate ? 'opacity-50 cursor-not-allowed' : ''}`}
-            >
-              <Newspaper className="w-5 h-5" />
-              {capabilities.canPublish ? 'Publish News Article' : 'Create News Draft'}
-            </button>
+            {canManageNews && (
+              <button
+                onClick={() => setActiveSection("news")}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
+                <Newspaper className="w-5 h-5" />
+                {hasPermission('news') && canManageUsers ? 'Publish News Article' : 'Create News Draft'}
+              </button>
+            )}
 
-            <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+            {canManageBanners && (
               <button
                 onClick={() => setActiveSection("banners")}
                 className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
@@ -404,9 +398,9 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
                 <ImageIcon className="w-5 h-5" />
                 Add New Banner
               </button>
-            </RoleGate>
+            )}
 
-            <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+            {canManageCategories && (
               <button
                 onClick={() => setActiveSection("categories")}
                 className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
@@ -414,7 +408,7 @@ export default function DashboardOverview({ userRole, setActiveSection }: Dashbo
                 <FolderTree className="w-5 h-5" />
                 Manage Categories
               </button>
-            </RoleGate>
+            )}
           </div>
         </motion.div>
       </div>

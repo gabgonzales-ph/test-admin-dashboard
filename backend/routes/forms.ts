@@ -1,7 +1,7 @@
 import { Elysia, t } from 'elysia'
 import { supabase } from '@/lib/supabase/client'
 import { authenticatedSupabase } from '@/backend/config/database'
-import { authMiddleware, requireAdminOrUploader, requireAdmin, assertUser } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
 import {
@@ -93,7 +93,7 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
   // ── Authenticated ─────────────────────────────────────────────────────────
 
   .use(authMiddleware)
-  .use(requireAdminOrUploader())
+  .use(requirePermission('downloadable-forms'))
 
   .get('/', async ({ query, user }) => {
     assertUser(user)
@@ -255,7 +255,6 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     params: t.Object({ id: t.String() })
   })
 
-  .use(requireAdmin())
 
   .delete('/:id', async ({ params, user }) => {
     assertUser(user)

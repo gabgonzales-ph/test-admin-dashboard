@@ -1,5 +1,3 @@
-//admin-spc-website-main\components\BannerSection.tsx
-
 "use client"
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -9,8 +7,7 @@ import {
   ToggleLeft, ToggleRight, X, Save, GripVertical,
   Link as LinkIcon, Upload as UploadIcon, Loader2
 } from 'lucide-react';
-import { UserRole } from '@/context/AuthContext';
-import { RoleGate, getUserCapabilities } from '@/components/RoleBasedAccess';
+import { useAuth } from '@/context/AuthContext';
 import { useGetBannersManage, useCreateBanner, useUpdateBanner, useDeleteBanner } from "@/hooks/useBannersApi";
 import { useCreateMedia, apiRequest } from "@/hooks";
 import { uploadImageToSupabase } from '@/lib/supabase-upload';
@@ -44,27 +41,26 @@ interface BannerFormData {
 type ViewMode = 'grid' | 'list';
 
 const fadeInUp = {
-  hidden: { opacity: 0, y: 20 },
-  visible: { opacity: 1, y: 0 },
+  hidden:  { opacity: 0, y: 20 },
+  visible: { opacity: 1, y: 0  },
 };
 
 const listContainer = {
-  hidden: {},
+  hidden:  {},
   visible: { transition: { staggerChildren: 0.05 } },
 };
 
-interface BannerSectionProps {
-  userRole?: UserRole;
-}
+export default function BannerSection() {
+  const { hasPermission } = useAuth();
+  const canManageBanners = hasPermission('banners');
 
-export default function BannerSection({ userRole }: BannerSectionProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
-  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalMode, setModalMode] = useState<'create' | 'edit' | 'view'>('create');
+  const [viewMode,       setViewMode]       = useState<ViewMode>('grid');
+  const [filterStatus,   setFilterStatus]   = useState<'all' | 'active' | 'inactive'>('all');
+  const [isModalOpen,    setIsModalOpen]    = useState(false);
+  const [modalMode,      setModalMode]      = useState<'create' | 'edit' | 'view'>('create');
   const [selectedBanner, setSelectedBanner] = useState<Banner | null>(null);
-  const [isReordering, setIsReordering] = useState(false);
-  const [reorderItems, setReorderItems] = useState<Banner[]>([]);
+  const [isReordering,   setIsReordering]   = useState(false);
+  const [reorderItems,   setReorderItems]   = useState<Banner[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -73,16 +69,12 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
     title: '', description: '', image_path: '', link_url: '', active: true,
   });
 
-  const capabilities = getUserCapabilities(userRole);
-
-  // ✅ Correct hooks — all hitting /api/banners/*
-  const getBannersApi  = useGetBannersManage();
+  const getBannersApi   = useGetBannersManage();
   const createBannerApi = useCreateBanner();
   const updateBannerApi = useUpdateBanner();
   const deleteBannerApi = useDeleteBanner();
-  const createMediaApi  = useCreateMedia();   // only used to register the uploaded file in /media
+  const createMediaApi  = useCreateMedia();
 
-  // ✅ Wrap loadBanners in useCallback
   const { execute: executeGetBanners } = getBannersApi;
   const loadBanners = useCallback(async () => {
     try {
@@ -92,23 +84,19 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
     }
   }, [executeGetBanners]);
 
-  useEffect(() => {
-    loadBanners();
-  }, [loadBanners]);
+  useEffect(() => { loadBanners(); }, [loadBanners]);
 
-  // ✅ Remove the useState and useEffect for banners entirely
-  // The deduplication and sorting is derived directly from getBannersApi.data
   const banners: Banner[] = (() => {
     const data = getBannersApi.data;
     if (!data) return [];
-    
+
     let arr: Banner[] = [];
     if (typeof data === 'object' && 'data' in data && Array.isArray((data as { data: unknown }).data)) {
       arr = (data as { data: Banner[] }).data;
     } else if (Array.isArray(data)) {
       arr = data as Banner[];
     }
-    
+
     const unique = Array.from(new Map(arr.map(b => [b.banner_id, b])).values());
     return [...unique].sort((a, b) => a.order_index - b.order_index);
   })();
@@ -145,11 +133,11 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
   const openEditModal = (banner: Banner) => {
     setModalMode('edit');
     setFormData({
-      title: banner.title || '',
+      title:       banner.title       || '',
       description: banner.description || '',
-      image_path: banner.media?.file_path || '',
-      link_url: banner.link_url || '',
-      active: banner.active,
+      image_path:  banner.media?.file_path || '',
+      link_url:    banner.link_url    || '',
+      active:      banner.active,
     });
     setSelectedBanner(banner);
     setIsModalOpen(true);
@@ -169,18 +157,14 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
       setUploadProgress('Saving banner...');
       let mediaId: number | null = null;
 
-      // Reuse existing media record if image hasn't changed during edit
       if (modalMode === 'edit' && selectedBanner && formData.image_path === selectedBanner.media?.file_path) {
         mediaId = selectedBanner.image_media_id;
       } else {
-        // ✅ Register the uploaded file as a media record
         const mediaResponse = await createMediaApi.execute({
-          file_path: formData.image_path,
+          file_path:  formData.image_path,
           media_type: 'image',
-          caption: formData.title || null,
+          caption:    formData.title || null,
         });
-
-        // ✅ Fix media ID extraction
         const mediaData = mediaResponse?.data as { media_id?: number } | null;
         mediaId = mediaData?.media_id ?? null;
       }
@@ -189,15 +173,14 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
 
       if (modalMode === 'create') {
         await createBannerApi.execute({
-          title: formData.title || null,
-          description: formData.description || null,
+          title:          formData.title       || null,
+          description:    formData.description || null,
           image_media_id: mediaId,
-          link_url: formData.link_url || null,
-          order_index: banners.length,
-          active: formData.active,
+          link_url:       formData.link_url    || null,
+          order_index:    banners.length,
+          active:         formData.active,
         });
       } else if (modalMode === 'edit' && selectedBanner) {
-        // ✅ Add no-op guard on edit
         const changes: Partial<{
           title: string | null;
           description: string | null;
@@ -206,17 +189,13 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
           active: boolean;
         }> = {};
 
-        if ((formData.title || null) !== selectedBanner.title) changes.title = formData.title || null;
+        if ((formData.title       || null) !== selectedBanner.title)       changes.title       = formData.title       || null;
         if ((formData.description || null) !== selectedBanner.description) changes.description = formData.description || null;
-        if ((formData.link_url || null) !== selectedBanner.link_url) changes.link_url = formData.link_url || null;
-        if (formData.active !== selectedBanner.active) changes.active = formData.active;
-        if (mediaId !== selectedBanner.image_media_id) changes.image_media_id = mediaId!;
+        if ((formData.link_url    || null) !== selectedBanner.link_url)    changes.link_url    = formData.link_url    || null;
+        if (formData.active !== selectedBanner.active)                     changes.active      = formData.active;
+        if (mediaId !== selectedBanner.image_media_id)                     changes.image_media_id = mediaId!;
 
-        // Skip API call if nothing changed
-        if (Object.keys(changes).length === 0) {
-          setIsModalOpen(false);
-          return;
-        }
+        if (Object.keys(changes).length === 0) { setIsModalOpen(false); return; }
 
         await updateBannerApi.execute(selectedBanner.banner_id, changes);
       }
@@ -254,7 +233,6 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
 
   const handleReorder = (newOrder: Banner[]) => setReorderItems(newOrder);
 
-  // ✅ Replace saveOrder parallel hook calls with direct apiRequest
   const saveOrder = async () => {
     try {
       setUploadProgress('Saving order...');
@@ -262,7 +240,7 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
         reorderItems.map((banner, index) =>
           apiRequest(`/banners/${banner.banner_id}`, {
             method: 'PATCH',
-            body: JSON.stringify({ order_index: index }),
+            body:   JSON.stringify({ order_index: index }),
           })
         )
       );
@@ -318,21 +296,21 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
               </>
             ) : (
               <>
-                <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
-                  <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-                    onClick={() => { setReorderItems(filteredBanners); setIsReordering(true); }}
-                    className="flex items-center space-x-2 px-4 py-2 bg-white/60 backdrop-blur-sm border border-emerald-200/50 hover:bg-emerald-50/50 text-emerald-700 rounded-lg font-semibold transition-all duration-200"
-                  >
-                    <GripVertical size={16} /><span>Reorder</span>
-                  </motion.button>
-                </RoleGate>
-                {capabilities.canCreate && (
-                  <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-                    onClick={openCreateModal}
-                    className="flex items-center space-x-2 px-6 py-2 bg-linear-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
-                  >
-                    <Plus size={16} /><span>Add Banner</span>
-                  </motion.button>
+                {canManageBanners && (
+                  <>
+                    <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+                      onClick={() => { setReorderItems(filteredBanners); setIsReordering(true); }}
+                      className="flex items-center space-x-2 px-4 py-2 bg-white/60 backdrop-blur-sm border border-emerald-200/50 hover:bg-emerald-50/50 text-emerald-700 rounded-lg font-semibold transition-all duration-200"
+                    >
+                      <GripVertical size={16} /><span>Reorder</span>
+                    </motion.button>
+                    <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+                      onClick={openCreateModal}
+                      className="flex items-center space-x-2 px-6 py-2 bg-linear-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
+                    >
+                      <Plus size={16} /><span>Add Banner</span>
+                    </motion.button>
+                  </>
                 )}
               </>
             )}
@@ -346,16 +324,14 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-4 shadow-lg"
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center space-x-4">
-            <div className="flex bg-white/60 backdrop-blur-sm border border-emerald-200/50 rounded-lg p-1">
-              {(['grid', 'list'] as const).map(mode => (
-                <button key={mode} onClick={() => setViewMode(mode)} disabled={isReordering}
-                  className={`px-3 py-1 rounded text-sm font-medium transition-all duration-200 ${viewMode === mode ? 'bg-emerald-500 text-white shadow-sm' : 'text-gray-600 hover:text-emerald-600'} ${isReordering ? 'opacity-50 cursor-not-allowed' : ''}`}
-                >
-                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                </button>
-              ))}
-            </div>
+          <div className="flex bg-white/60 backdrop-blur-sm border border-emerald-200/50 rounded-lg p-1">
+            {(['grid', 'list'] as const).map(mode => (
+              <button key={mode} onClick={() => setViewMode(mode)} disabled={isReordering}
+                className={`px-3 py-1 rounded text-sm font-medium transition-all duration-200 ${viewMode === mode ? 'bg-emerald-500 text-white shadow-sm' : 'text-gray-600 hover:text-emerald-600'} ${isReordering ? 'opacity-50 cursor-not-allowed' : ''}`}
+              >
+                {mode.charAt(0).toUpperCase() + mode.slice(1)}
+              </button>
+            ))}
           </div>
           <div className="flex space-x-2">
             {(['all', 'active', 'inactive'] as const).map(status => (
@@ -388,7 +364,7 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
           <div className="text-center py-12">
             <ImageIcon className="mx-auto text-gray-300 mb-4" size={64} />
             <p className="text-gray-500 text-lg mb-4">No banners found.</p>
-            {capabilities.canCreate && (
+            {canManageBanners && (
               <button onClick={openCreateModal} className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600">
                 Create Your First Banner
               </button>
@@ -461,19 +437,25 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
                     </div>
                     <div className="flex items-center justify-between pt-4 border-t border-gray-200/50">
                       <div className="flex items-center space-x-2">
-                        <button onClick={() => openViewModal(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="View"><Eye size={16} /></button>
-                        {(capabilities.canEdit || capabilities.canEditOwn) && (
-                          <button onClick={() => openEditModal(banner)} className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit"><Edit size={16} /></button>
+                        <button onClick={() => openViewModal(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="View">
+                          <Eye size={16} />
+                        </button>
+                        {canManageBanners && (
+                          <>
+                            <button onClick={() => openEditModal(banner)} className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit">
+                              <Edit size={16} />
+                            </button>
+                            <button onClick={() => handleDelete(banner.banner_id)} className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
+                              <Trash2 size={16} />
+                            </button>
+                          </>
                         )}
-                        <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
-                          <button onClick={() => handleDelete(banner.banner_id)} className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={16} /></button>
-                        </RoleGate>
                       </div>
-                      <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+                      {canManageBanners && (
                         <button onClick={() => handleToggleActive(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title={banner.active ? 'Deactivate' : 'Activate'}>
                           {banner.active ? <ToggleRight size={20} className="text-emerald-600" /> : <ToggleLeft size={20} />}
                         </button>
-                      </RoleGate>
+                      )}
                     </div>
                   </>
                 ) : (
@@ -501,18 +483,22 @@ export default function BannerSection({ userRole }: BannerSectionProps) {
                       </div>
                     </div>
                     <div className="flex items-center space-x-2">
-                      <button onClick={() => openViewModal(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="View"><Eye size={16} /></button>
-                      {(capabilities.canEdit || capabilities.canEditOwn) && (
-                        <button onClick={() => openEditModal(banner)} className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit"><Edit size={16} /></button>
+                      <button onClick={() => openViewModal(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="View">
+                        <Eye size={16} />
+                      </button>
+                      {canManageBanners && (
+                        <>
+                          <button onClick={() => openEditModal(banner)} className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit">
+                            <Edit size={16} />
+                          </button>
+                          <button onClick={() => handleDelete(banner.banner_id)} className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
+                            <Trash2 size={16} />
+                          </button>
+                          <button onClick={() => handleToggleActive(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title={banner.active ? 'Deactivate' : 'Activate'}>
+                            {banner.active ? <ToggleRight size={20} className="text-emerald-600" /> : <ToggleLeft size={20} />}
+                          </button>
+                        </>
                       )}
-                      <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
-                        <button onClick={() => handleDelete(banner.banner_id)} className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete"><Trash2 size={16} /></button>
-                      </RoleGate>
-                      <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
-                        <button onClick={() => handleToggleActive(banner)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title={banner.active ? 'Deactivate' : 'Activate'}>
-                          {banner.active ? <ToggleRight size={20} className="text-emerald-600" /> : <ToggleLeft size={20} />}
-                        </button>
-                      </RoleGate>
                     </div>
                   </>
                 )}

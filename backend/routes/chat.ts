@@ -4,7 +4,7 @@ import { Elysia, t } from 'elysia'
 import { supabase } from '@/lib/supabase/client' 
 import { authenticatedSupabase } from '@/backend/config/database'
 
-import { authMiddleware, requireAdminOrPublisher } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission, assertUser} from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwNotFoundError, throwValidationError } from '@/backend/middleware/error'
 import { CreateFAQSchema, UpdateFAQSchema } from '@/backend/schemas/faqs'
@@ -12,6 +12,7 @@ import { CreateServiceSchema, UpdateServiceSchema } from '@/backend/schemas/serv
 import { successResponse } from '@/backend/utils/response'
 
 export const chatRoutes = new Elysia({ prefix: '/chat' })
+
   .use(errorHandler)
 
   // ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──
@@ -88,12 +89,27 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   // ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──
 
   .use(authMiddleware)
-  .use(requireAdminOrPublisher())
+  .use(requirePermission('chatbot'))
+
+  // ── CHAT MESSAGES ────────────────────────────
+
+  .get('/messages', async ({ user }) => {
+    assertUser(user)
+
+    const { data, error } = await authenticatedSupabase
+      .from('chat')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (error) throw new Error('Failed to fetch chat messages')
+
+    return successResponse(data ?? [])
+  })
 
   // ── FAQ MUTATIONS ────────────────────────────
 
   .post('/faqs', async ({ body, user }) => {
-    if (!user) throw new Error('Unauthorized: User not found')
+    assertUser(user)
 
     const validated = CreateFAQSchema.parse(body)
 
@@ -124,7 +140,7 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   })
 
   .put('/faqs/:id', async ({ params, body, user }) => {
-    if (!user) throw new Error('Unauthorized: User not found')
+    assertUser(user)
 
     const faqId    = parseInt(params.id)
     const validated = UpdateFAQSchema.parse(body)
@@ -158,7 +174,7 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   })
 
   .delete('/faqs/:id', async ({ params, user }) => {
-    if (!user) throw new Error('Unauthorized: User not found')
+    assertUser(user)
 
     const faqId = parseInt(params.id)
 
@@ -185,7 +201,7 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   // ── SERVICE MUTATIONS ────────────────────────
 
   .post('/services', async ({ body, user }) => {
-    if (!user) throw new Error('Unauthorized: User not found')
+    assertUser(user)
 
     const validated = CreateServiceSchema.parse(body)
 
@@ -223,7 +239,7 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   })
 
   .put('/services/:id', async ({ params, body, user }) => {
-    if (!user) throw new Error('Unauthorized: User not found')
+    assertUser(user)
 
     const serviceId = parseInt(params.id)
     const validated  = UpdateServiceSchema.parse(body)
@@ -270,7 +286,7 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
   })
 
   .delete('/services/:id', async ({ params, user }) => {
-    if (!user) throw new Error('Unauthorized: User not found')
+    assertUser(user)
 
     const serviceId = parseInt(params.id)
 

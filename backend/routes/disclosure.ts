@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase/client'
 import { authenticatedSupabase } from '@/backend/config/database'
 
 // ADDED requireAdminOrUploader to the imports below
-import { authMiddleware, requireAdmin, requireAdminOrUploader, assertUser } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
 import { 
@@ -103,7 +103,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
   // ── Authenticated ─────────────────────────────────────────────────────────
 
   .use(authMiddleware)
-  .use(requireAdminOrUploader())
+  .use(requirePermission('disclosure-portal'))
 
   .get('/', async ({ query, user }) => {
     assertUser(user)
@@ -274,7 +274,7 @@ export const disclosureRoutes = new Elysia({ prefix: '/disclosure' })
     params: t.Object({ id: t.String() })
   })
 
-  .use(requireAdmin())
+
 
   .delete('/:id', async ({ params, user }) => {
     assertUser(user)

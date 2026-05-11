@@ -8,7 +8,7 @@ import { supabase } from '@/lib/supabase/client'
 // 2. Get the admin/authenticated client from the server-only config
 import { authenticatedSupabase } from '@/backend/config/database'
 
-import { authMiddleware, requireAdminOrPublisher } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
 import { 
@@ -157,7 +157,7 @@ export const articleRoutes = new Elysia({ prefix: '/articles' })
   // Protected routes - Require authentication
     
   .use(authMiddleware)
-  .use(requireAdminOrPublisher())
+  .use(requirePermission('news'))
 
   .get('/manage', async ({ query}) => {
     const page = parseInt(query.page as string) || 1

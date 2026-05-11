@@ -246,11 +246,8 @@ export function RestrictedAccessOverlay({
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
-/**
- * Manages overlay visibility and provides a `guardAccess` helper.
- */
 export function useRestrictedAccess(): UseRestrictedAccessReturn {
-  const { canAccess } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [isOverlayVisible, setIsOverlayVisible] = useState(false);
 
   const showRestricted = useCallback(() => setIsOverlayVisible(true), []);
@@ -258,16 +255,17 @@ export function useRestrictedAccess(): UseRestrictedAccessReturn {
 
   const guardAccess = useCallback(
     (requiredRoles: UserRole[]): boolean => {
-      if (canAccess(requiredRoles)) return true;
+      if (!user) { setIsOverlayVisible(true); return false; }
+      if (isAdmin()) return true; // admin always passes
+      if (requiredRoles.includes(user.role)) return true;
       setIsOverlayVisible(true);
       return false;
     },
-    [canAccess],
+    [user, isAdmin],
   );
 
   return { isOverlayVisible, showRestricted, hideRestricted, guardAccess };
 }
-
 // ─── RoleGate ───────────────────────────────────────────────────────
 
 export function RoleGate({

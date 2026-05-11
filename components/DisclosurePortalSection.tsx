@@ -9,8 +9,6 @@ import {
   Gavel, HandCoins,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { UserRole } from '@/context/AuthContext'
-import { RoleGate } from '@/components/RoleBasedAccess'
 import {
   useGetDisclosureDocuments,
   useCreateDisclosureDocument,
@@ -57,14 +55,10 @@ interface FormData {
   status:        DisclosureStatus
 }
 
-interface DisclosurePortalSectionProps {
-  userRole?: UserRole
-}
-
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export default function DisclosurePortalSection({ userRole }: DisclosurePortalSectionProps) {
-  const { user } = useAuth()
+export default function DisclosurePortalSection() {
+  const { user, hasPermission, isAdmin } = useAuth()
 
   // ── Filters
   const [activeCategory, setActiveCategory] = useState<DisclosureCategory>('city-ordinance')
@@ -243,7 +237,7 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
   // ─── Permissions ───────────────────────────────────────────────────────────
 
   const canEdit = (doc: DisclosureDocument) =>
-    userRole === 'admin' || (userRole === 'uploader' && doc.uploaded_by === user?.userId)
+    hasPermission('disclosure-portal') && (isAdmin() || doc.uploaded_by === user?.userId)
 
   const activeCategoryLabel = CATEGORIES.find(c => c.id === activeCategory)?.label ?? ''
 
@@ -260,17 +254,19 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
           <div>
             <h2 className="text-3xl font-bold text-gray-800 mb-2">Disclosure Portal</h2>
             <p className="text-gray-600">
-              {userRole === 'admin'
+              {isAdmin()
                 ? 'Manage all disclosure documents across categories'
                 : 'View and manage your uploaded documents'}
             </p>
           </div>
-          <button
-            onClick={openCreateModal}
-            className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200"
-          >
-            <Plus size={20} /><span>Add Document</span>
-          </button>
+          {hasPermission('disclosure-portal') && (
+            <button
+              onClick={openCreateModal}
+              className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200"
+            >
+              <Plus size={20} /><span>Add Document</span>
+            </button>
+          )}
         </div>
       </motion.div>
 
@@ -426,14 +422,14 @@ export default function DisclosurePortalSection({ userRole }: DisclosurePortalSe
                               ? <ToggleRight size={20} className="text-emerald-600" />
                               : <ToggleLeft  size={20} />}
                           </button>
-                          <RoleGate allowedRoles={['admin']} userRole={userRole}>
+                          {isAdmin() && (
                             <button onClick={() => confirmDelete(doc)}
                               className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                               title="Delete"
                             >
                               <Trash2 size={17} />
                             </button>
-                          </RoleGate>
+                          )}
                         </>
                       )}
                     </div>

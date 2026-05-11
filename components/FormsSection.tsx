@@ -11,8 +11,6 @@ import {
   HardHat, Users, HeartHandshake,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { UserRole } from '@/context/AuthContext'
-import { RoleGate } from '@/components/RoleBasedAccess'
 import {
   useGetFormDocuments,
   useGetPublicFormDocuments,
@@ -60,14 +58,10 @@ interface FormData {
   status:      FormStatus
 }
 
-interface FormsSectionProps {
-  userRole?: UserRole
-}
-
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export default function FormsSection({ userRole }: FormsSectionProps) {
-  const { user } = useAuth()
+export default function FormsSection() {
+  const { user, hasPermission, isAdmin } = useAuth()
 
   // ── Filters
   const [activeCategory, setActiveCategory] = useState<FormCategory>('business-permits-licensing')
@@ -99,7 +93,7 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
   // ── API hooks
   const adminDocsApi  = useGetFormDocuments()
   const publicDocsApi = useGetPublicFormDocuments()
-  const getDocsApi    = userRole ? adminDocsApi : publicDocsApi
+  const getDocsApi    = hasPermission('downloadable-forms') ? adminDocsApi : publicDocsApi
 
   const createDocApi = useCreateFormDocument()
   const updateDocApi = useUpdateFormDocument()
@@ -246,7 +240,7 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
 
   // ─── Permissions ───────────────────────────────────────────────────────────
 
-  const canEdit = () => userRole === 'admin' || userRole === 'uploader'
+  const canEdit = () => hasPermission('downloadable-forms')
 
   const activeCategoryLabel = CATEGORIES.find(c => c.id === activeCategory)?.label ?? ''
 
@@ -263,12 +257,12 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
           <div>
             <h2 className="text-3xl font-bold text-gray-800 mb-2">Forms</h2>
             <p className="text-gray-600">
-              {userRole === 'admin'
+              {isAdmin()
                 ? 'Manage all downloadable forms across departments'
                 : 'View and download relevant documents and forms'}
             </p>
           </div>
-          {userRole && (
+          {hasPermission('downloadable-forms') && (
             <button
               onClick={openCreateModal}
               className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200"
@@ -307,7 +301,7 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
         <div className="flex flex-wrap items-center gap-3">
           <Filter className="text-gray-500" size={18} />
 
-          {userRole && (
+          {hasPermission('downloadable-forms') && (
             <div className="flex gap-2">
               {(['all', 'active', 'archived'] as const).map(s => (
                 <button key={s} onClick={() => setFilterStatus(s)}
@@ -429,14 +423,14 @@ export default function FormsSection({ userRole }: FormsSectionProps) {
                               ? <ToggleRight size={20} className="text-emerald-600" />
                               : <ToggleLeft  size={20} />}
                           </button>
-                          <RoleGate allowedRoles={['admin']} userRole={userRole}>
+                          {isAdmin() && (
                             <button onClick={() => confirmDelete(doc)}
                               className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                               title="Delete"
                             >
                               <Trash2 size={17} />
                             </button>
-                          </RoleGate>
+                          )}
                         </>
                       )}
                     </div>

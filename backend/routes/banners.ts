@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase/client'
 // 2. Get the admin/authenticated client from the server-only config
 import { authenticatedSupabase } from '@/backend/config/database'
 
-import { authMiddleware, requireAdminOrPublisher } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
 import {
@@ -98,7 +98,7 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Protected routes - Require authentication
   .use(authMiddleware)
-  .use(requireAdminOrPublisher()) // This applies to all routes below
+  .use(requirePermission('banners')) // This applies to all routes below
 
   // Get all banners (including inactive) WITH MEDIA - for admin/publisher
   .get('/manage', async ({ query }) => {

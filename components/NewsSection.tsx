@@ -19,8 +19,7 @@ import {
   ToggleLeft,
   ToggleRight
 } from "lucide-react";
-import { UserRole } from "@/context/AuthContext";
-import { RoleGate, getUserCapabilities } from "@/components/RoleBasedAccess";
+import { useAuth } from "@/context/AuthContext";
 import Image from "next/image";
 import {
   useGetArticlesManage,
@@ -75,10 +74,6 @@ interface ArticleFormData {
   image_path: string | null;
 }
 
-interface NewsSectionProps {
-  userRole?: UserRole;
-}
-
 // --- ANIMATION VARIANTS ---
 const fadeInUp = {
   hidden: { opacity: 0, y: 20 },
@@ -90,8 +85,11 @@ const listContainer = {
   visible: { transition: { staggerChildren: 0.05 } },
 };
 
-export default function NewsSection({ userRole }: NewsSectionProps) {
+export default function NewsSection() {
   const router = useRouter();
+  const { hasPermission } = useAuth();
+  const canManageNews = hasPermission('news');
+
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'view'>('create');
@@ -108,8 +106,6 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const capabilities = getUserCapabilities(userRole);
 
   const getArticlesApi     = useGetArticlesManage();
   const deleteArticleApi   = useDeleteArticle();
@@ -364,7 +360,7 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
                 List
               </button>
             </div>
-            {capabilities.canCreate && (
+            {canManageNews && (
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
@@ -403,7 +399,7 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
           <div className="text-center py-12">
             <NewspaperIcon className="mx-auto text-gray-300 mb-4" size={64} />
             <p className="text-gray-500 text-lg mb-4">No articles found.</p>
-            {capabilities.canCreate && (
+            {canManageNews && (
               <button onClick={openCreateModal} className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600">
                 Create Your First Article
               </button>
@@ -463,18 +459,18 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
                         <button onClick={() => openViewModal(article)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="View">
                           <Eye size={16} />
                         </button>
-                        {(capabilities.canEdit || capabilities.canEditOwn) && (
+                        {canManageNews && (
                           <button onClick={() => openEditModal(article)} className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit">
                             <Edit size={16} />
                           </button>
                         )}
-                        <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+                        {canManageNews && (
                           <button onClick={() => handleDelete(article.article_id)} className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
                             <Trash2 size={16} />
                           </button>
-                        </RoleGate>
+                        )}
                       </div>
-                      {capabilities.canPublish && (
+                      {canManageNews && (
                         <button
                           onClick={() => handleTogglePublished(article)}
                           className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
@@ -514,17 +510,17 @@ export default function NewsSection({ userRole }: NewsSectionProps) {
                       <button onClick={() => openViewModal(article)} className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors" title="View">
                         <Eye size={16} />
                       </button>
-                      {(capabilities.canEdit || capabilities.canEditOwn) && (
+                      {canManageNews && (
                         <button onClick={() => openEditModal(article)} className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit">
                           <Edit size={16} />
                         </button>
                       )}
-                      <RoleGate allowedRoles={['admin', 'publisher']} userRole={userRole}>
+                      {canManageNews && (
                         <button onClick={() => handleDelete(article.article_id)} className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete">
                           <Trash2 size={16} />
                         </button>
-                      </RoleGate>
-                      {capabilities.canPublish && (
+                      )}
+                      {canManageNews && (
                         <button
                           onClick={() => handleTogglePublished(article)}
                           className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"

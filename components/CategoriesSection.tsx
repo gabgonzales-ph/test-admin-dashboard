@@ -19,7 +19,7 @@ import {
   Network,
   Loader2,
 } from "lucide-react";
-import { UserRole } from "@/context/AuthContext";
+import { useAuth } from "@/context/AuthContext";
 import {
   useCreateCategory,
   useDeleteCategory,
@@ -52,10 +52,6 @@ interface CategoryFormData {
   parent_category_id: number | null;
 }
 
-interface CategoriesSectionProps {
-  userRole?: UserRole;
-}
-
 // --- HELPERS ---
 const generateSlug = (name: string) => {
   return name
@@ -81,7 +77,10 @@ const listContainer = {
 };
 
 // --- COMPONENT ---
-export default function CategoriesSection({ userRole }: CategoriesSectionProps) {
+export default function CategoriesSection() {
+  const { hasPermission } = useAuth();
+  const canManageCategories = hasPermission('categories');
+
   const [viewMode, setViewMode] = useState<'list' | 'tree'>('list');
   const [categories, setCategories] = useState<Category[]>([]);
   const [expandedCategories, setExpandedCategories] = useState<Set<number>>(new Set());
@@ -236,27 +235,33 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
 
           {/* Action Buttons */}
           <div className="flex items-center space-x-1 shrink-0">
-            <button
-              onClick={() => openCreateModal(category)}
-              className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-              title="Add subcategory"
-            >
-              <Plus size={16} />
-            </button>
-            <button
-              onClick={() => openEditModal(category)}
-              className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-              title="Edit"
-            >
-              <Edit size={16} />
-            </button>
-            <button
-              onClick={() => openDeleteModal(category)}
-              className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-              title="Delete"
-            >
-              <Trash2 size={16} />
-            </button>
+            {canManageCategories && (
+              <button
+                onClick={() => openCreateModal(category)}
+                className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                title="Add subcategory"
+              >
+                <Plus size={16} />
+              </button>
+            )}
+            {canManageCategories && (
+              <button
+                onClick={() => openEditModal(category)}
+                className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                title="Edit"
+              >
+                <Edit size={16} />
+              </button>
+            )}
+            {canManageCategories && (
+              <button
+                onClick={() => openDeleteModal(category)}
+                className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                title="Delete"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
           </div>
         </motion.div>
 
@@ -289,15 +294,17 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
             <h2 className="text-3xl font-bold text-gray-800 mb-2">Categories Management</h2>
             <p className="text-gray-600">Organize your content into a hierarchical structure.</p>
           </div>
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => openCreateModal()}
-            className="flex items-center space-x-2 px-6 py-2 bg-linear-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
-          >
-            <Plus size={16} />
-            <span>Add Category</span>
-          </motion.button>
+          {canManageCategories && (
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => openCreateModal()}
+              className="flex items-center space-x-2 px-6 py-2 bg-linear-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
+            >
+              <Plus size={16} />
+              <span>Add Category</span>
+            </motion.button>
+          )}
         </div>
       </motion.div>
 
@@ -356,12 +363,14 @@ export default function CategoriesSection({ userRole }: CategoriesSectionProps) 
           <div className="text-center py-12">
             <FolderTree className="mx-auto text-gray-300 mb-4" size={64} />
             <p className="text-gray-500 text-lg mb-4">No categories found.</p>
-            <button
-              onClick={() => openCreateModal()}
-              className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
-            >
-              Create Your First Category
-            </button>
+            {canManageCategories && (
+              <button
+                onClick={() => openCreateModal()}
+                className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
+              >
+                Create Your First Category
+              </button>
+            )}
           </div>
         ) : viewMode === 'tree' ? (
           <CategoryTreeVisualization />

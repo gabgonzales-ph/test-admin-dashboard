@@ -7,7 +7,7 @@ import { supabase } from '@/lib/supabase/client'
 // 2. Get the admin/authenticated client from the server-only config
 import { authenticatedSupabase } from '@/backend/config/database'
 
-import { authMiddleware, requireAdminOrPublisher, assertUser } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
 import {
@@ -200,7 +200,7 @@ export const categoryRoutes = new Elysia({ prefix: '/categories' })
 
   // Protected routes - Require authentication
   .use(authMiddleware)
-  .use(requireAdminOrPublisher())
+  .use(requirePermission('categories'))
 
   // Create new category
   .post('/', async ({ body, user }) => {
