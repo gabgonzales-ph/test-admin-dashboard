@@ -260,10 +260,9 @@ export default function CategoryTreeVisualization() {
   const deleteCategoryApi = useDeleteCategory();
 
   // Check permissions
-  const canCreate = user?.role === 'admin' || user?.role === 'publisher';
-  const canEdit = user?.role === 'admin' || user?.role === 'publisher';
-  const canDelete = user?.role === 'admin' || user?.role === 'publisher';
-
+const canCreate = true;
+const canEdit   = true;
+const canDelete = true;
   // Fetch categories tree
   useEffect(() => {
     fetchCategories();

@@ -73,10 +73,9 @@ export default function DebugUserInfo() {
             <div>
               <div className="font-bold text-gray-700">User Role:</div>
               <div className={`p-2 rounded font-bold ${
-                user?.role === 'admin' ? 'bg-red-100 text-red-700' :
-                user?.role === 'publisher' ? 'bg-blue-100 text-blue-700' :
-                user?.role === 'uploader' ? 'bg-green-100 text-green-700' :
-                'bg-gray-100 text-gray-700'
+user?.role === 'admin' ? 'bg-red-100 text-red-700' :
+user?.role === 'staff' ? 'bg-blue-100 text-blue-700' :
+'bg-gray-100 text-gray-700'
               }`}>
                 {user?.role || 'undefined'}
               </div>

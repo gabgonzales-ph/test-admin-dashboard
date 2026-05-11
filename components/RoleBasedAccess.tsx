@@ -138,13 +138,13 @@ export function RestrictedAccessOverlay({
               </div>
             )}
 
-            {user?.permissions?.length > 0 && (
-              <div className="bg-blue-50/60 border border-blue-100 rounded-xl px-4 py-3 space-y-2">
+{(user?.permissions?.length ?? 0) > 0 && (            
+    <div className="bg-blue-50/60 border border-blue-100 rounded-xl px-4 py-3 space-y-2">
                 <p className="text-xs font-semibold text-blue-600 uppercase tracking-wide">
                   Your accessible sections
                 </p>
                 <ul className="space-y-1">
-                  {user.permissions.map(perm => (
+                  {user?.permissions.map(perm => (
                     <li key={perm} className="flex items-center gap-2 text-xs text-blue-700">
                       <span className="w-1 h-1 rounded-full bg-blue-400 flex-shrink-0" />
                       {perm.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
