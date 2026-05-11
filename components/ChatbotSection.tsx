@@ -265,8 +265,8 @@ export default function ChatbotSection() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
       >
-        {activeTab === 'faqs'     && <ChatbotFAQsTab     userRole={user?.role} />}
-        {activeTab === 'services' && <ChatbotServicesTab userRole={user?.role} />}
+      {activeTab === 'faqs'     && <ChatbotFAQsTab />}
+{activeTab === 'services' && <ChatbotServicesTab />}
       </motion.div>
     </div>
   );

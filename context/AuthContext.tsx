@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, Rea
 import { useRouter } from 'next/navigation';
 import { useLogin } from '@/hooks';
 
-export type UserRole = string;
+export type UserRole = typeof USER_ROLES[number];
 
 export const SECTION_KEYS = [
   'dashboard',
@@ -161,3 +161,6 @@ export function usePermissions() {
     permissions: user?.permissions ?? [],
   };
 }
+
+export const USER_ROLES = ['admin', 'staff'] as const;
+

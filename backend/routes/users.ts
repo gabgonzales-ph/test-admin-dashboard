@@ -21,13 +21,10 @@ import * as bcrypt from 'bcryptjs'
 import { jwtPlugin } from '@/backend/config/jwt'
 import { SECTION_KEYS } from '@/backend/schemas/users'
 
-const literals = SECTION_KEYS.map((k) => t.Literal(k)) as [
-  ReturnType<typeof t.Literal>,
-  ReturnType<typeof t.Literal>,
-  ...ReturnType<typeof t.Literal>[]
-]
 const SECTIONS_T = t.Array(t.String())
 console.log('[SCHEMA] SECTIONS_T:', JSON.stringify(SECTIONS_T, null, 2))
+
+const ROLE_T = t.Union([t.Literal('admin'), t.Literal('staff')])
 
 export const userRoutes = new Elysia()
   .use(errorHandler)
@@ -335,7 +332,7 @@ const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions
       body: t.Object({
         username: t.String({ minLength: 3, maxLength: 100 }),
         password: t.String({ minLength: 6 }),
-        role: t.String({ minLength: 1, maxLength: 50 }),
+        role: ROLE_T,
         permissions: t.Optional(SECTIONS_T),
       }),
     },
@@ -415,7 +412,7 @@ const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions
       params: t.Object({ id: t.String() }),
       body: t.Object({
         username: t.Optional(t.String({ minLength: 3, maxLength: 100 })),
-        role: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
+        role: t.Optional(ROLE_T),
         permissions: t.Optional(SECTIONS_T),
         is_active: t.Optional(t.Boolean()),
       }),

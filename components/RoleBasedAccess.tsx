@@ -11,19 +11,14 @@ interface RoleGateProps {
   children: ReactNode;
   allowedRoles: UserRole[];
   userRole?: UserRole;
-  /** If true, renders the overlay instead of a silent fallback */
   showOverlay?: boolean;
   fallback?: ReactNode;
 }
 
 interface RestrictedAccessOverlayProps {
-  /** Controls visibility */
   isVisible: boolean;
-  /** Called when the user dismisses the overlay */
   onClose?: () => void;
-  /** The role(s) required to access the resource */
   requiredRoles?: UserRole[];
-  /** Optional label for what they tried to access (e.g. "User Management") */
   sectionName?: string;
 }
 
@@ -31,54 +26,23 @@ interface UseRestrictedAccessReturn {
   isOverlayVisible: boolean;
   showRestricted: () => void;
   hideRestricted: () => void;
-  /** Runs an access check; shows the overlay and returns false if denied */
   guardAccess: (requiredRoles: UserRole[]) => boolean;
 }
 
 // ─── Role meta ────────────────────────────────────────────────────────────────
 
-const ROLE_META: Record<
-  UserRole,
-  { label: string; color: string; permissions: string[] }
-> = {
-  admin: {
-    label: 'Admin',
-    color: 'text-red-600',
-    permissions: [
-      'User management',
-      'All content operations',
-      'System configuration',
-      'Audit log access',
-    ],
-  },
-  publisher: {
-    label: 'Publisher',
-    color: 'text-blue-600',
-    permissions: [
-      'Create / edit / delete articles',
-      'Manage categories',
-      'Upload media and documents',
-    ],
-  },
-  uploader: {
-    label: 'Uploader',
-    color: 'text-green-600',
-    permissions: ['Upload media and documents', 'View content'],
-  },
+const ROLE_LABELS: Record<string, string> = {
+  admin: 'Admin',
+  staff: 'Staff',
 };
 
-const ROLE_BADGE_COLORS: Record<UserRole, string> = {
+const ROLE_BADGE_COLORS: Record<string, string> = {
   admin: 'bg-red-50 text-red-700 border-red-200 ring-1 ring-red-200',
-  publisher: 'bg-blue-50 text-blue-700 border-blue-200 ring-1 ring-blue-200',
-  uploader: 'bg-green-50 text-green-700 border-green-200 ring-1 ring-green-200',
+  staff: 'bg-blue-50 text-blue-700 border-blue-200 ring-1 ring-blue-200',
 };
 
 // ─── Overlay ──────────────────────────────────────────────────────────────────
 
-/**
- * Full-screen overlay shown when a user attempts to access a restricted area.
- * Renders on top of the current page so the user can see what's behind the blur.
- */
 export function RestrictedAccessOverlay({
   isVisible,
   onClose,
@@ -90,28 +54,23 @@ export function RestrictedAccessOverlay({
   if (!isVisible) return null;
 
   const currentRole = user?.role;
-  const currentMeta = currentRole ? ROLE_META[currentRole] : null;
 
   return (
-    /* Backdrop */
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
       role="dialog"
       aria-modal="true"
       aria-labelledby="restricted-title"
     >
-      {/* Blurred, dimmed background layer */}
       <div
         className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Card */}
       <div className="relative z-10 w-full max-w-md mx-4 animate-in fade-in zoom-in-95 duration-200">
         <div className="bg-white/95 backdrop-blur-xl border border-red-100 rounded-2xl shadow-2xl overflow-hidden">
 
-          {/* Header stripe */}
           <div className="bg-gradient-to-r from-red-500 to-rose-500 px-6 py-4 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="bg-white/20 rounded-full p-1.5">
@@ -121,7 +80,6 @@ export function RestrictedAccessOverlay({
                 Restricted Access
               </span>
             </div>
-
             {onClose && (
               <button
                 onClick={onClose}
@@ -133,22 +91,14 @@ export function RestrictedAccessOverlay({
             )}
           </div>
 
-          {/* Body */}
           <div className="px-6 py-6 space-y-5">
-
-            {/* Icon + headline */}
             <div className="flex flex-col items-center text-center gap-3">
               <div className="bg-red-50 border border-red-100 rounded-full p-4">
                 <Shield className="text-red-400" size={36} />
               </div>
               <div>
-                <h2
-                  id="restricted-title"
-                  className="text-xl font-bold text-gray-800"
-                >
-                  {sectionName
-                    ? `"${sectionName}" is Restricted`
-                    : 'Access Denied'}
+                <h2 id="restricted-title" className="text-xl font-bold text-gray-800">
+                  {sectionName ? `"${sectionName}" is Restricted` : 'Access Denied'}
                 </h2>
                 <p className="text-sm text-gray-500 mt-1">
                   You don't have the required permissions to view this section.
@@ -156,24 +106,19 @@ export function RestrictedAccessOverlay({
               </div>
             </div>
 
-            {/* Divider */}
             <div className="border-t border-gray-100" />
 
-            {/* Current role pill */}
-            {currentRole && currentMeta && (
+            {currentRole && (
               <div className="flex items-center justify-between bg-gray-50 rounded-xl px-4 py-3">
                 <span className="text-xs text-gray-500 font-medium uppercase tracking-wide">
                   Your Role
                 </span>
-                <span
-                  className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${ROLE_BADGE_COLORS[currentRole]}`}
-                >
-                  {currentMeta.label}
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${ROLE_BADGE_COLORS[currentRole] ?? 'bg-gray-100 text-gray-700 border-gray-200'}`}>
+                  {ROLE_LABELS[currentRole] ?? currentRole}
                 </span>
               </div>
             )}
 
-            {/* Required roles */}
             {requiredRoles && requiredRoles.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
@@ -183,42 +128,34 @@ export function RestrictedAccessOverlay({
                   {requiredRoles.map((role) => (
                     <span
                       key={role}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${ROLE_BADGE_COLORS[role]}`}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${ROLE_BADGE_COLORS[role] ?? 'bg-gray-100 text-gray-700 border-gray-200'}`}
                     >
                       <ChevronRight size={11} />
-                      {ROLE_META[role].label}
+                      {ROLE_LABELS[role] ?? role}
                     </span>
                   ))}
                 </div>
               </div>
             )}
 
-            {/* What your role CAN do */}
-            {currentMeta && (
+            {user?.permissions?.length > 0 && (
               <div className="bg-blue-50/60 border border-blue-100 rounded-xl px-4 py-3 space-y-2">
                 <p className="text-xs font-semibold text-blue-600 uppercase tracking-wide">
-                  What you can do as {currentMeta.label}
+                  Your accessible sections
                 </p>
                 <ul className="space-y-1">
-                  {currentMeta.permissions.map((perm) => (
-                    <li
-                      key={perm}
-                      className="flex items-center gap-2 text-xs text-blue-700"
-                    >
+                  {user.permissions.map(perm => (
+                    <li key={perm} className="flex items-center gap-2 text-xs text-blue-700">
                       <span className="w-1 h-1 rounded-full bg-blue-400 flex-shrink-0" />
-                      {perm}
+                      {perm.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
                     </li>
                   ))}
                 </ul>
               </div>
             )}
 
-            {/* Advisory */}
             <div className="flex items-start gap-3 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
-              <AlertTriangle
-                className="text-amber-400 flex-shrink-0 mt-0.5"
-                size={15}
-              />
+              <AlertTriangle className="text-amber-400 flex-shrink-0 mt-0.5" size={15} />
               <p className="text-xs text-amber-700 leading-relaxed">
                 If you believe you should have access to this section, please
                 contact your system administrator.
@@ -226,7 +163,6 @@ export function RestrictedAccessOverlay({
             </div>
           </div>
 
-          {/* Footer */}
           {onClose && (
             <div className="px-6 pb-5">
               <button
@@ -256,7 +192,7 @@ export function useRestrictedAccess(): UseRestrictedAccessReturn {
   const guardAccess = useCallback(
     (requiredRoles: UserRole[]): boolean => {
       if (!user) { setIsOverlayVisible(true); return false; }
-      if (isAdmin()) return true; // admin always passes
+      if (isAdmin()) return true;
       if (requiredRoles.includes(user.role)) return true;
       setIsOverlayVisible(true);
       return false;
@@ -266,7 +202,8 @@ export function useRestrictedAccess(): UseRestrictedAccessReturn {
 
   return { isOverlayVisible, showRestricted, hideRestricted, guardAccess };
 }
-// ─── RoleGate ───────────────────────────────────────────────────────
+
+// ─── RoleGate ─────────────────────────────────────────────────────────────────
 
 export function RoleGate({
   children,
@@ -295,7 +232,7 @@ export function RoleGate({
   return <>{children}</>;
 }
 
-// ─── AccessDenied ────────────────────────────────────
+// ─── AccessDenied ─────────────────────────────────────────────────────────────
 
 export function AccessDenied({ message }: { message?: string }) {
   return (
@@ -311,7 +248,7 @@ export function AccessDenied({ message }: { message?: string }) {
   );
 }
 
-// ─── RoleBasedButton ─────────────────────────────────────────
+// ─── RoleBasedButton ──────────────────────────────────────────────────────────
 
 interface RoleBasedButtonProps {
   children: ReactNode;
@@ -330,8 +267,7 @@ export function RoleBasedButton({
   className = '',
   disabledMessage = 'You do not have permission to perform this action',
 }: RoleBasedButtonProps) {
-  const { guardAccess, isOverlayVisible, hideRestricted } =
-    useRestrictedAccess();
+  const { guardAccess, isOverlayVisible, hideRestricted } = useRestrictedAccess();
 
   const handleClick = () => {
     if (!guardAccess(allowedRoles)) return;
@@ -345,13 +281,10 @@ export function RoleBasedButton({
       <button
         onClick={handleClick}
         title={!hasPermission ? disabledMessage : undefined}
-        className={`${className} ${
-          !hasPermission ? 'opacity-50 cursor-not-allowed' : ''
-        }`}
+        className={`${className} ${!hasPermission ? 'opacity-50 cursor-not-allowed' : ''}`}
       >
         {children}
       </button>
-
       <RestrictedAccessOverlay
         isVisible={isOverlayVisible}
         onClose={hideRestricted}
@@ -361,72 +294,29 @@ export function RoleBasedButton({
   );
 }
 
-// ─── getUserCapabilities / RoleBadge ─────────────────────────────
+// ─── getUserCapabilities ──────────────────────────────────────────────────────
+// All authenticated users (admin or staff) get full access to their
+// assigned sections. Delete is admin-only, enforced via RoleGate separately.
 
-export function getUserCapabilities(role?: UserRole) {
-  if (!role) {
-    return {
-      canCreate: false,
-      canEdit: false,
-      canEditOwn: false,
-      canDelete: false,
-      canPublish: false,
-      canManageUsers: false,
-      canViewAll: false,
-    };
-  }
-
-  switch (role) {
-    case 'admin':
-      return {
-        canCreate: true,
-        canEdit: true,
-        canDelete: true,
-        canPublish: true,
-        canManageUsers: true,
-        canViewAll: true,
-      };
-    case 'publisher':
-      return {
-        canCreate: true,
-        canEdit: true,
-        canEditOwn: true,
-        canDelete: true,
-        canPublish: true,
-        canManageUsers: false,
-        canViewAll: true,
-      };
-    case 'uploader':
-      return {
-        canCreate: true,
-        canEdit: true,
-        canEditOwn: true,
-        canDelete: false,
-        canPublish: false,
-        canManageUsers: false,
-        canViewAll: false,
-      };
-    default:
-      return {
-        canCreate: false,
-        canEdit: false,
-        canEditOwn: false,
-        canDelete: false,
-        canPublish: false,
-        canManageUsers: false,
-        canViewAll: false,
-      };
-  }
+export function getUserCapabilities() {
+  return {
+    canCreate: true,
+    canEdit: true,
+    canDelete: true,
+    canPublish: true,
+    canManageUsers: false,
+    canViewAll: true,
+  };
 }
+
+// ─── RoleBadge ────────────────────────────────────────────────────────────────
 
 export function RoleBadge({ role }: { role?: UserRole }) {
   if (!role) return null;
 
   return (
-    <span
-      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium border ${ROLE_BADGE_COLORS[role]}`}
-    >
-      {role.charAt(0).toUpperCase() + role.slice(1)}
+    <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium border ${ROLE_BADGE_COLORS[role] ?? 'bg-gray-100 text-gray-700 border-gray-200'}`}>
+      {ROLE_LABELS[role] ?? role.charAt(0).toUpperCase() + role.slice(1)}
     </span>
   );
 }

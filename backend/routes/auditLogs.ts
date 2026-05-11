@@ -1,6 +1,6 @@
 import { Elysia, t } from 'elysia'
 import { authenticatedSupabase } from '@/backend/config/database'
-import { authMiddleware, requireAdmin, assertUser } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission, assertUser } from '@/backend/middleware/auth'
 import { throwNotFoundError } from '@/backend/middleware/error'
 import { type AuditLog } from '@/backend/schemas/auditLogs'
 import { successResponse } from '@/backend/utils/response'
@@ -51,10 +51,6 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     let allowedUserIds: number[] = []
     if (user.role === 'admin') {
       allowedUserIds = userAccounts.map(u => u.user_id)
-    } else if (user.role === 'publisher') {
-      allowedUserIds = userAccounts.filter(u => u.role === 'publisher').map(u => u.user_id)
-    } else if (user.role === 'uploader') {
-      allowedUserIds = userAccounts.filter(u => u.role === 'uploader').map(u => u.user_id)
     } else {
       allowedUserIds = [user.userId]
     }
@@ -124,9 +120,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
 
     const canView =
       user.role === 'admin' ||
-      user.userId === targetUserId ||
-      (user.role === 'publisher' && targetUser!.role === 'publisher') ||
-      (user.role === 'uploader' && targetUser!.role === 'uploader')
+      user.userId === targetUserId
 
     if (!canView) throw new Error('Access denied')
 
@@ -191,10 +185,6 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
     let allowedUserIds: number[]
     if (user.role === 'admin') {
       allowedUserIds = userAccounts.map(u => u.user_id)
-    } else if (user.role === 'publisher') {
-      allowedUserIds = userAccounts.filter(u => u.role === 'publisher').map(u => u.user_id)
-    } else if (user.role === 'uploader') {
-      allowedUserIds = userAccounts.filter(u => u.role === 'uploader').map(u => u.user_id)
     } else {
       allowedUserIds = [user.userId]
     }
@@ -244,7 +234,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
   })
 
   .group('/stats', app => app
-    .use(requireAdmin())
+    .use(requirePermission('activity-logs'))
 
     .get('/summary', async ({ query }) => {
       const fromDate = query.from_date as string | undefined
@@ -426,9 +416,7 @@ export const auditLogRoutes = new Elysia({ prefix: '/audit-logs' })
 
     const canView =
       user.role === 'admin' ||
-      user.userId === logUserId ||
-      (user.role === 'publisher' && logUser!.role === 'publisher') ||
-      (user.role === 'uploader' && logUser!.role === 'uploader')
+      user.userId === logUserId
 
     if (!canView) throw new Error('Access denied')
 

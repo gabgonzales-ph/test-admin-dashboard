@@ -1,18 +1,13 @@
-//admin-spc-website-main\components\ChatbotFAQsTab.tsx
-
 "use client";
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Edit, Trash2, X, Loader2, HelpCircle, Search } from 'lucide-react';
-import { UserRole } from '@/context/AuthContext';
 import { getUserCapabilities } from '@/components/RoleBasedAccess';
 import { useGetFaqs, useCreateFaq, useUpdateFaq, useDeleteFaq } from '@/hooks/useChatbotFaqsApi';
 import { FAQ, CreateFAQPayload } from '@/hooks/chatbotTypes';
 
 const fadeInUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } };
-
-interface ChatbotFAQsTabProps { userRole?: UserRole }
 
 interface FAQFormData {
   question: string;
@@ -21,7 +16,7 @@ interface FAQFormData {
 
 const EMPTY_FORM: FAQFormData = { question: '', answer: '' };
 
-export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
+export default function ChatbotFAQsTab() {
   const [faqs, setFaqs]               = useState<FAQ[]>([]);
   const [search, setSearch]           = useState('');
   const [isModalOpen, setModalOpen]   = useState(false);
@@ -30,7 +25,8 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
   const [formData, setFormData]       = useState<FAQFormData>(EMPTY_FORM);
   const [formError, setFormError]     = useState('');
 
-  const capabilities = getUserCapabilities(userRole);
+  const capabilities = getUserCapabilities();
+
   const getFaqsApi   = useGetFaqs();
   const createFaqApi = useCreateFaq();
   const updateFaqApi = useUpdateFaq();
@@ -38,9 +34,7 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
 
   // ── Load ────────────────────────────────────────────────────────────
 
-  const loadFaqs = async () => {
-    await getFaqsApi.execute();
-  };
+  const loadFaqs = async () => { await getFaqsApi.execute(); };
 
   useEffect(() => { loadFaqs(); }, []);
 
@@ -62,10 +56,7 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
 
   function openEdit(faq: FAQ) {
     setModalMode('edit');
-    setFormData({
-      question: faq.question,
-      answer:   faq.answer,
-    });
+    setFormData({ question: faq.question, answer: faq.answer });
     setSelectedFaq(faq);
     setFormError('');
     setModalOpen(true);
@@ -186,7 +177,7 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end space-x-1">
-                        {(capabilities.canEdit || capabilities.canEditOwn) && (
+                        {capabilities.canEdit && (
                           <button onClick={() => openEdit(faq)}
                             className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                             title="Edit"
@@ -225,7 +216,6 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
               onClick={e => e.stopPropagation()}
               className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto"
             >
-              {/* Modal header */}
               <div className="flex items-center justify-between mb-6">
                 <h3 className="text-xl font-bold text-gray-800">
                   {modalMode === 'create' ? 'Add New FAQ' : 'Edit FAQ'}
@@ -238,7 +228,6 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">
-                {/* Question */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     Question <span className="text-red-500">*</span>
@@ -252,7 +241,6 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                   />
                 </div>
 
-                {/* Answer */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     Answer <span className="text-red-500">*</span>
@@ -267,14 +255,12 @@ export default function ChatbotFAQsTab({ userRole }: ChatbotFAQsTabProps) {
                   />
                 </div>
 
-                {/* Error */}
                 {(formError || createFaqApi.error || updateFaqApi.error) && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-600">
                     {formError || createFaqApi.error || updateFaqApi.error}
                   </div>
                 )}
 
-                {/* Actions */}
                 <div className="flex space-x-3 pt-2">
                   <button type="button" onClick={() => setModalOpen(false)} disabled={isLoading}
                     className="flex-1 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-colors disabled:opacity-50"

@@ -1,3 +1,5 @@
+// app/page.tsx
+
 "use client";
 
 import React, { useState, useEffect } from "react";
@@ -62,11 +64,11 @@ export default function App() {
       case "disclosure-portal": return <DisclosurePortalSection />;
       case "forms":             return <FormsSection />;
       case "news":              return <NewsSection />;
-      case "publications":      return <PublicationsSection />;
+case "publications": return <PublicationsSection />;
       case "banners":           return <BannersSection />;
       case "categories":        return <CategoriesSection />;
       case "users":             return <UsersSection />;
-      case "activity-logs":     return <ActivityLogsSection />;
+case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
       case "chatbot":           return <ChatbotSection />;
       default:                  return <DashboardOverview setActiveSection={setActiveSection} />;
     }

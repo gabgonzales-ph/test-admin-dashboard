@@ -1,18 +1,13 @@
-//admin-spc-website-main\components\ChatbotFAQsTab.tsx
-
 "use client";
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Edit, Trash2, X, Loader2, Briefcase, Search, ExternalLink } from 'lucide-react';
-import { UserRole } from '@/context/AuthContext';
 import { getUserCapabilities } from '@/components/RoleBasedAccess';
 import { useGetServices, useCreateService, useUpdateService, useDeleteService } from '@/hooks/useChatbotServicesApi';
 import { Service, CreateServicePayload } from '@/hooks/chatbotTypes';
 
 const fadeInUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } };
-
-interface ChatbotServicesTabProps { userRole?: UserRole }
 
 interface ServiceFormData {
   name: string;
@@ -33,16 +28,16 @@ function toSlug(str: string) {
   return str.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 }
 
-export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps) {
-  const [services, setServices]             = useState<Service[]>([]);
-  const [search, setSearch]                 = useState('');
-  const [isModalOpen, setModalOpen]         = useState(false);
-  const [modalMode, setModalMode]           = useState<'create' | 'edit' | 'view'>('create');
-  const [selectedService, setSelected]      = useState<Service | null>(null);
-  const [formData, setFormData]             = useState<ServiceFormData>(EMPTY_FORM);
-  const [formError, setFormError]           = useState('');
+export default function ChatbotServicesTab() {
+  const [services, setServices]        = useState<Service[]>([]);
+  const [search, setSearch]            = useState('');
+  const [isModalOpen, setModalOpen]    = useState(false);
+  const [modalMode, setModalMode]      = useState<'create' | 'edit' | 'view'>('create');
+  const [selectedService, setSelected] = useState<Service | null>(null);
+  const [formData, setFormData]        = useState<ServiceFormData>(EMPTY_FORM);
+  const [formError, setFormError]      = useState('');
 
-  const capabilities     = getUserCapabilities(userRole);
+  const capabilities     = getUserCapabilities();
   const getServicesApi   = useGetServices();
   const createServiceApi = useCreateService();
   const updateServiceApi = useUpdateService();
@@ -246,7 +241,7 @@ export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps
                         >
                           <ExternalLink size={15} />
                         </button>
-                        {(capabilities.canEdit || capabilities.canEditOwn) && (
+                        {capabilities.canEdit && (
                           <button onClick={() => openEdit(svc)}
                             className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                             title="Edit"
@@ -300,13 +295,13 @@ export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps
               {modalMode === 'view' && selectedService ? (
                 <div className="space-y-4 text-sm">
                   {[
-                    ['Name',             selectedService.name],
-                    ['Slug',             selectedService.slug],
-                    ['Description',      selectedService.description],
-                    ['Requirements',     selectedService.requirements],
-                    ['Fees',             selectedService.fees],
-                    ['Processing Time',  selectedService.processing_time],
-                    ['Application URL',  selectedService.online_application_url],
+                    ['Name',            selectedService.name],
+                    ['Slug',            selectedService.slug],
+                    ['Description',     selectedService.description],
+                    ['Requirements',    selectedService.requirements],
+                    ['Fees',            selectedService.fees],
+                    ['Processing Time', selectedService.processing_time],
+                    ['Application URL', selectedService.online_application_url],
                   ].map(([label, value]) => (
                     <div key={label}>
                       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">{label}</p>
@@ -320,7 +315,6 @@ export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps
                   ))}
                 </div>
               ) : (
-                /* Create / Edit form */
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -344,9 +338,9 @@ export default function ChatbotServicesTab({ userRole }: ChatbotServicesTabProps
                   </div>
 
                   {[
-                    { key: 'description',            label: 'Description',         rows: 3, placeholder: 'Brief description of the service' },
-                    { key: 'requirements',           label: 'Requirements',        rows: 3, placeholder: 'List of requirements...' },
-                    { key: 'fees',                   label: 'Fees',                rows: 2, placeholder: 'e.g. ₱5.00 basic fee' },
+                    { key: 'description',  label: 'Description',  rows: 3, placeholder: 'Brief description of the service' },
+                    { key: 'requirements', label: 'Requirements',  rows: 3, placeholder: 'List of requirements...' },
+                    { key: 'fees',         label: 'Fees',          rows: 2, placeholder: 'e.g. ₱5.00 basic fee' },
                   ].map(({ key, label, rows, placeholder }) => (
                     <div key={key}>
                       <label className="block text-sm font-medium text-gray-700 mb-1.5">{label}</label>

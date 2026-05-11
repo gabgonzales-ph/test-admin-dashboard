@@ -42,7 +42,7 @@ export async function getUser(request: Request): Promise<AuthUser | null> {
 export const authMiddleware = new Elysia({ name: 'auth' })
   .use(jwtPlugin)
   .use(bearer())
-
+  // Kept as 'global' so the user context is available to all subsequent routes using this middleware
   .derive({ as: 'global' }, async ({ bearer, request }) => {
     let token: string | undefined = bearer
 
@@ -67,7 +67,7 @@ export const authMiddleware = new Elysia({ name: 'auth' })
 
 export const requireAuth = () =>
   new Elysia({ name: `require-auth-${Math.random()}` })
-    .onBeforeHandle({ as: 'global' }, (ctx: any) => {
+    .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       const user: AuthUser | null = ctx.user
       if (!user) {
         ctx.set.status = 401
@@ -79,7 +79,7 @@ export const requireAuth = () =>
 
 export const requireAdmin = () =>
   new Elysia({ name: `require-admin-${Math.random()}` })
-    .onBeforeHandle({ as: 'global' }, (ctx: any) => {
+    .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       const user: AuthUser | null = ctx.user
       if (!user) {
         ctx.set.status = 401
@@ -97,7 +97,7 @@ export const requireAdmin = () =>
 
 export const requirePermission = (section: SectionKey) =>
   new Elysia({ name: `require-permission-${section}-${Math.random()}` })
-    .onBeforeHandle({ as: 'global' }, (ctx: any) => {
+    .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       const user: AuthUser | null = ctx.user
       if (!user) {
         ctx.set.status = 401

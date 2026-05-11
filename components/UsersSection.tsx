@@ -246,7 +246,7 @@ const handleDelete = useCallback(async (userId: number) => {
   }
 }, [deleteUserApi, loadUsers]);
 
-  const isAdminRole = formData.role.trim().toLowerCase() === 'admin';
+  const isAdminRole = formData.role === 'admin';
   const users: User[] = Array.isArray(usersData) ? usersData : [];
 
   if (!canManageUsers) {
@@ -467,23 +467,22 @@ const handleDelete = useCallback(async (userId: number) => {
                   <>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1.5">Role</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Editor, Moderator, Uploader..."
+                      <select
                         value={formData.role}
                         onChange={(e) => {
                           const newRole = e.target.value;
-                          const newPermissions = newRole.trim().toLowerCase() === 'admin'
+                          const newPermissions = newRole === 'admin'
                             ? [...SECTION_KEYS]
                             : formData.permissions;
                           setFormData({ ...formData, role: newRole, permissions: newPermissions });
                         }}
                         className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         required
-                      />
-                      <p className="text-xs text-gray-400 mt-1">
-                        Type <strong>admin</strong> to grant full access automatically.
-                      </p>
+                      >
+                        <option value="" disabled>Select a role...</option>
+                        <option value="admin">Admin</option>
+                        <option value="staff">Staff</option>
+                      </select>
                     </div>
 
                     <div>

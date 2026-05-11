@@ -6,7 +6,8 @@ import {
   Plus, Edit, Trash2, Eye, X,
   FileText, Upload, Loader2, ExternalLink, Inbox, Filter,
 } from "lucide-react";
-import { useAuth } from "@/context/AuthContext";
+
+import { getUserCapabilities } from "@/components/RoleBasedAccess";
 import { uploadVacancyDocument } from "@/lib/supabase-upload";
 import {
   useGetPublications,
@@ -19,9 +20,9 @@ import {
 
 interface Publication {
   publication_id: number;
-  filename:  string;
-  file_path: string;
-  pdf_url:   string | null;
+  filename:    string;
+  file_path:   string;
+  pdf_url:     string | null;
   uploaded_by: number | null;
   created_at:  string;
   updated_at:  string;
@@ -32,6 +33,8 @@ interface PublicationFormData {
   file_path: string;
 }
 
+
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const MONTHS = [
@@ -40,90 +43,76 @@ const MONTHS = [
 ];
 
 const currentYear = new Date().getFullYear();
-const YEAR_OPTIONS = Array.from({ length: 5 }, (_, i) => (currentYear - i).toString());
+const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => String(currentYear - i));
 
-// ─── Animation variants ───────────────────────────────────────────────────────
+// ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const fadeInUp = {
-  hidden:  { opacity: 0, y: 20 },
-  visible: { opacity: 1, y: 0  },
-};
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", {
+    year: "numeric", month: "long", day: "numeric",
+  });
+}
 
-const listContainer = {
-  hidden:  {},
-  visible: { transition: { staggerChildren: 0.05 } },
-};
+const fadeInUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } };
 
 // ─── Component ────────────────────────────────────────────────────────────────
+export default function PublicationsSection() {  // no prop needed
 
-export default function PublicationsSection() {
-  const { hasPermission, isAdmin } = useAuth();
+  const [filterYear,     setFilterYear]     = useState("");
+  const [filterMonth,    setFilterMonth]    = useState("");
+  const [isModalOpen,    setIsModalOpen]    = useState(false);
+  const [modalMode,      setModalMode]      = useState<"create" | "edit" | "view">("create");
+  const [selected,       setSelected]       = useState<Publication | null>(null);
+  const [formData,       setFormData]       = useState<PublicationFormData>({ filename: "", file_path: "" });
+  const [uploadProgress, setUploadProgress] = useState("");
 
-  // Permissions derived from auth context
-  const canModify = hasPermission('publications');
-
-  // Filters
-  const [filterMonth, setFilterMonth] = useState("");
-  const [filterYear,  setFilterYear]  = useState(currentYear.toString());
-  const [search,      setSearch]      = useState("");
-
-  // Modals
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [modalMode,   setModalMode]   = useState<"create" | "edit" | "view">("create");
-  const [selected,    setSelected]    = useState<Publication | null>(null);
-
-  // Form State
-  const [formData, setFormData] = useState<PublicationFormData>({
-    filename:  "",
-    file_path: "",
-  });
-
-  // Delete Confirm
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [toDelete,          setToDelete]          = useState<Publication | null>(null);
-
-  // Upload State
-  const [uploadProgress,   setUploadProgress]   = useState("");
-  const [documentFileName, setDocumentFileName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // API Hooks
+  const capabilities = getUserCapabilities();
+
   const getPublicationsApi   = useGetPublications();
   const createPublicationApi = useCreatePublication();
   const updatePublicationApi = useUpdatePublication();
   const deletePublicationApi = useDeletePublication();
 
-  // ─── Data Loading ──────────────────────────────────────────────────────────
+  const { execute: executeGetPublications } = getPublicationsApi;
 
   const loadPublications = useCallback(async () => {
-    await getPublicationsApi.execute({
-      month:  filterMonth || undefined,
-      year:   filterYear  || undefined,
-      search: search      || undefined,
-    });
-  }, [filterMonth, filterYear, search]);
+    try {
+      await executeGetPublications({
+        limit: 100,
+        ...(filterYear  && { year:  filterYear }),
+        ...(filterMonth && { month: filterMonth }),
+      });
+    } catch (err) {
+      console.error("Error loading publications:", err);
+    }
+  }, [executeGetPublications, filterYear, filterMonth]);
 
   useEffect(() => { loadPublications(); }, [loadPublications]);
 
   const publications: Publication[] = Array.isArray(getPublicationsApi.data)
-    ? getPublicationsApi.data
-    : [];
+    ? (getPublicationsApi.data as Publication[])
+    : ((getPublicationsApi.data as { data?: Publication[] })?.data ?? []);
 
-  // ─── Modal Helpers ─────────────────────────────────────────────────────────
+  const filterLabel = [
+    filterMonth ? MONTHS[parseInt(filterMonth) - 1] : "",
+    filterYear,
+  ].filter(Boolean).join(" ");
+
+  // ── Modal helpers ─────────────────────────────────────────────────────────
 
   const openCreateModal = () => {
     setModalMode("create");
-    setSelected(null);
     setFormData({ filename: "", file_path: "" });
-    setDocumentFileName("");
+    setSelected(null);
     setIsModalOpen(true);
   };
 
   const openEditModal = (pub: Publication) => {
     setModalMode("edit");
-    setSelected(pub);
     setFormData({ filename: pub.filename, file_path: pub.file_path });
-    setDocumentFileName(pub.filename);
+    setSelected(pub);
     setIsModalOpen(true);
   };
 
@@ -134,281 +123,417 @@ export default function PublicationsSection() {
   };
 
   const closeModal = () => {
+    if (uploadProgress) return;
     setIsModalOpen(false);
-    setSelected(null);
     setUploadProgress("");
   };
 
-  // ─── Upload Handler ────────────────────────────────────────────────────────
+  // ── PDF upload ─────────────────────────────────────────────────────────────
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    setUploadProgress("Uploading...");
+    setUploadProgress("Uploading PDF...");
     try {
       const result = await uploadVacancyDocument(file);
       if (result.success && result.path) {
-        setFormData(prev => ({ ...prev, file_path: result.path! }));
-        setDocumentFileName(file.name);
+        setFormData((prev) => ({
+          ...prev,
+          file_path: result.path!,
+          filename:  file.name,
+        }));
       } else {
         throw new Error(result.error || "Upload failed");
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Upload error");
+      console.error("PDF upload failed:", err);
+      alert(err instanceof Error ? err.message : "An error occurred during upload.");
     } finally {
       setUploadProgress("");
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
-  // ─── Submit Handler ────────────────────────────────────────────────────────
+  // ── Delete ─────────────────────────────────────────────────────────────────
+
+  const handleDelete = async (id: number) => {
+    if (!confirm("Are you sure you want to delete this publication?")) return;
+    const res = await deletePublicationApi.execute(id);
+    if (res) loadPublications();
+  };
+
+  // ── Submit ─────────────────────────────────────────────────────────────────
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (modalMode === "create") {
-      const res = await createPublicationApi.execute(formData);
-      if (res?.success) { loadPublications(); closeModal(); }
-    } else if (modalMode === "edit" && selected) {
-      const res = await updatePublicationApi.execute(selected.publication_id, formData);
-      if (res?.success) { loadPublications(); closeModal(); }
+
+    if (!formData.file_path) {
+      alert("Please upload a PDF file before saving.");
+      return;
+    }
+
+    if (modalMode === "edit" && selected) {
+      if (formData.file_path === selected.file_path) {
+        closeModal();
+        return;
+      }
+    }
+
+    setUploadProgress("Saving...");
+    try {
+      let success = false;
+
+      if (modalMode === "create") {
+        const res = await createPublicationApi.execute({
+          filename:  formData.filename,
+          file_path: formData.file_path,
+        });
+        success = !!res;
+      } else if (modalMode === "edit" && selected) {
+        const res = await updatePublicationApi.execute(selected.publication_id, {
+          file_path: formData.file_path,
+          filename:  formData.filename,
+        });
+        success = !!res;
+      }
+
+      if (success) { closeModal(); loadPublications(); }
+    } catch (err) {
+      console.error("Error saving publication:", err);
+      alert(`Failed to save: ${err instanceof Error ? err.message : "Unknown error"}`);
+    } finally {
+      setUploadProgress("");
     }
   };
 
-  const handleDelete = async () => {
-    if (!toDelete) return;
-    const res = await deletePublicationApi.execute(toDelete.publication_id);
-    if (res?.success) {
-      loadPublications();
-      setShowDeleteConfirm(false);
-      setToDelete(null);
-    }
-  };
-
-  // ─── Render ────────────────────────────────────────────────────────────────
+  // ─── Render ───────────────────────────────────────────────────────────────
 
   return (
     <div className="space-y-6">
+
       {/* Header */}
-      <motion.div variants={fadeInUp} initial="hidden" animate="visible"
-        className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200"
+      <motion.div
+        initial="hidden" animate="visible" variants={fadeInUp}
+        className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-center space-x-4">
-            <div className="p-3 bg-emerald-100 rounded-xl text-emerald-600">
-              <FileText size={24} />
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold text-gray-800">Job Publications</h2>
-              <p className="text-gray-500 text-sm">CS Form No. 9 - Bulletin of Vacant Positions</p>
-            </div>
+          <div>
+            <h2 className="text-3xl font-bold text-gray-800 mb-2">Publications</h2>
+            <p className="text-gray-600">Manage job vacancy announcements and PDF uploads</p>
           </div>
-          {canModify && (
-            <button
+          {capabilities.canCreate && (
+            <motion.button
+              whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
               onClick={openCreateModal}
-              className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold shadow-md transition-all duration-200"
+              className="flex items-center space-x-2 px-6 py-2 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
             >
-              <Plus size={20} /><span>Publish New</span>
-            </button>
+              <Plus size={16} />
+              <span>Add Vacancy</span>
+            </motion.button>
           )}
         </div>
       </motion.div>
 
-      {/* Filters */}
-      <motion.div variants={fadeInUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }}
-        className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200"
+      {/* Filters + Table */}
+      <motion.div
+        initial="hidden" animate="visible" variants={fadeInUp} transition={{ delay: 0.1 }}
+        className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
       >
-        <div className="flex flex-wrap items-center gap-4">
-          <Filter className="text-gray-400" size={18} />
-          <select value={filterMonth} onChange={e => setFilterMonth(e.target.value)}
-            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-          >
-            <option value="">All Months</option>
-            {MONTHS.map(m => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <select value={filterYear} onChange={e => setFilterYear(e.target.value)}
-            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-          >
-            {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-          <div className="flex-1 min-w-[200px]">
-            <input type="text" placeholder="Search by filename..." value={search} onChange={e => setSearch(e.target.value)}
-              className="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-            />
+        {/* Filter bar */}
+        <div className="flex flex-wrap items-center gap-3 mb-5">
+          <div className="flex items-center gap-1.5 text-sm font-medium text-gray-500">
+            <Filter size={15} className="text-emerald-600" />
+            Filter:
           </div>
-        </div>
-      </motion.div>
 
-      {/* Main List */}
-      <motion.div variants={fadeInUp} initial="hidden" animate="visible" transition={{ delay: 0.2 }}
-        className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden min-h-[400px]"
-      >
-        {getPublicationsApi.loading ? (
-          <div className="flex flex-col items-center justify-center py-24">
-            <Loader2 className="w-12 h-12 text-emerald-500 animate-spin mb-4" />
-            <p className="text-gray-500 font-medium">Fetching publications...</p>
-          </div>
-        ) : publications.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-24 text-gray-400">
-            <Inbox size={64} className="mb-4 opacity-20" />
-            <p className="text-lg">No publications found</p>
-          </div>
-        ) : (
-          <motion.div variants={listContainer} className="divide-y divide-gray-100">
-            {publications.map(pub => (
-              <motion.div key={pub.publication_id} variants={fadeInUp} className="p-4 hover:bg-gray-50 transition-colors group">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="w-10 h-10 bg-red-50 text-red-500 rounded-lg flex items-center justify-center">
-                      <FileText size={20} />
-                    </div>
-                    <div>
-                      <h4 className="font-semibold text-gray-800">{pub.filename}</h4>
-                      <p className="text-xs text-gray-500">
-                        Uploaded on {new Date(pub.created_at).toLocaleDateString("en-PH", {
-                          month: "long", day: "numeric", year: "numeric"
-                        })}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <button onClick={() => openViewModal(pub)}
-                      className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all"
-                    >
-                      <Eye size={18} />
-                    </button>
-                    {canModify && (
-                      <>
-                        <button onClick={() => openEditModal(pub)}
-                          className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
-                        >
-                          <Edit size={18} />
-                        </button>
-                        <button
-                          onClick={() => { setToDelete(pub); setShowDeleteConfirm(true); }}
-                          className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </motion.div>
+          <select
+            value={filterYear}
+            onChange={(e) => setFilterYear(e.target.value)}
+            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          >
+            <option value="">All years</option>
+            {YEAR_OPTIONS.map((y) => (
+              <option key={y} value={y}>{y}</option>
             ))}
-          </motion.div>
+          </select>
+
+          <select
+            value={filterMonth}
+            onChange={(e) => setFilterMonth(e.target.value)}
+            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          >
+            <option value="">All months</option>
+            {MONTHS.map((m, i) => (
+              <option key={m} value={String(i + 1)}>{m}</option>
+            ))}
+          </select>
+
+          {(filterYear || filterMonth) && (
+            <button
+              onClick={() => { setFilterYear(""); setFilterMonth(""); }}
+              className="text-xs text-gray-400 hover:text-red-500 underline transition-colors"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        {/* States */}
+        {getPublicationsApi.loading ? (
+          <div className="text-center py-12">
+            <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-emerald-500 mx-auto mb-4" />
+            <p className="text-gray-500">Loading publications...</p>
+          </div>
+
+        ) : getPublicationsApi.error ? (
+          <div className="text-center py-12">
+            <p className="text-red-600">{getPublicationsApi.error}</p>
+            <button
+              onClick={loadPublications}
+              className="mt-4 px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
+            >
+              Retry
+            </button>
+          </div>
+
+        ) : publications.length === 0 ? (
+          <div className="text-center py-12">
+            <Inbox className="mx-auto text-gray-300 mb-4" size={64} />
+            <p className="text-gray-500 text-lg mb-4">
+              No publications found{filterYear || filterMonth ? ` for ${filterLabel}` : ""}.
+            </p>
+            {capabilities.canCreate && (
+              <button
+                onClick={openCreateModal}
+                className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
+              >
+                Add First Vacancy
+              </button>
+            )}
+          </div>
+
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-gray-100">
+            <table className="w-full text-sm" aria-label="Job vacancies">
+              <thead>
+                <tr className="bg-emerald-50 border-b border-emerald-100">
+                  <th className="px-5 py-3 text-left font-semibold text-gray-700 w-44">Date Posted</th>
+                  <th className="px-5 py-3 text-left font-semibold text-gray-700">Filename</th>
+                  <th className="px-5 py-3 text-center font-semibold text-gray-700 w-40">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {publications.map((pub, i) => (
+                  <tr
+                    key={pub.publication_id}
+                    className={`transition-colors hover:bg-emerald-50/50 ${i % 2 === 0 ? "bg-white" : "bg-gray-50/40"}`}
+                  >
+                    <td className="px-5 py-4 text-gray-500 whitespace-nowrap">
+                      {formatDate(pub.created_at)}
+                    </td>
+                    <td className="px-5 py-4 font-medium text-gray-900">{pub.filename}</td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center justify-center space-x-1">
+
+                        {pub.pdf_url && (
+                          
+                          <a  href={pub.pdf_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                            title="View PDF"
+                          >
+                            <ExternalLink size={16} />
+                          </a>
+                        )}
+
+                        <button
+                          onClick={() => openViewModal(pub)}
+                          className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                          title="View Details"
+                        >
+                          <Eye size={16} />
+                        </button>
+
+                        {capabilities.canEdit && (
+                          <button
+                            onClick={() => openEditModal(pub)}
+                            className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                            title="Edit"
+                          >
+                            <Edit size={16} />
+                          </button>
+                        )}
+
+{capabilities.canDelete && (
+  <button
+    onClick={() => handleDelete(pub.publication_id)}
+    className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+    title="Delete"
+  >
+    <Trash2 size={16} />
+  </button>
+)}
+
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </motion.div>
 
-      {/* Modal: Create/Edit/View */}
+      {/* Modal */}
       <AnimatePresence>
         {isModalOpen && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={closeModal}
           >
-            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden"
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto"
             >
-              <div className="p-6 border-b border-gray-100 flex items-center justify-between">
-                <h3 className="text-xl font-bold text-gray-800">
-                  {modalMode === "view" ? "View Publication" : modalMode === "create" ? "Publish Document" : "Edit Publication"}
+              <div className="flex items-center justify-between mb-6">
+                <h3 className="text-2xl font-bold text-gray-800">
+                  {modalMode === "create" ? "Add Vacancy"
+                    : modalMode === "edit" ? "Edit Vacancy"
+                    : "Vacancy Details"}
                 </h3>
-                <button onClick={closeModal} className="p-2 text-gray-400 hover:bg-gray-100 rounded-full transition-colors">
+                <button
+                  onClick={closeModal}
+                  className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                >
                   <X size={20} />
                 </button>
               </div>
 
-              <div className="p-6">
-                {modalMode === "view" && selected ? (
-                  <div className="space-y-6">
-                    <div className="bg-gray-50 rounded-xl p-4 border border-gray-200">
-                      <div className="flex items-center space-x-3 mb-4">
-                        <div className="p-2 bg-white rounded-lg border border-gray-200 text-red-500"><FileText size={24} /></div>
-                        <p className="font-semibold text-gray-800 break-all">{selected.filename}</p>
-                      </div>
-                      <div className="grid grid-cols-2 gap-4 text-sm text-gray-500">
-                        <div><p className="text-[10px] uppercase font-bold text-gray-400">Created At</p><p>{new Date(selected.created_at).toLocaleString()}</p></div>
-                        <div><p className="text-[10px] uppercase font-bold text-gray-400">Last Updated</p><p>{new Date(selected.updated_at).toLocaleString()}</p></div>
-                      </div>
-                    </div>
-                    <div className="flex space-x-3">
-                      <button onClick={closeModal} className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-colors">Close</button>
-                      {selected.pdf_url && (
-                        <a href={selected.pdf_url} target="_blank" rel="noopener noreferrer"
-                          className="flex-1 flex items-center justify-center space-x-2 px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold transition-all shadow-md"
-                        >
-                          <ExternalLink size={18} /><span>Open PDF</span>
-                        </a>
-                      )}
-                    </div>
+              {/* View mode */}
+              {modalMode === "view" && selected ? (
+                <div className="space-y-4">
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Filename</h4>
+                    <p className="text-gray-900 text-lg font-medium">{selected.filename}</p>
                   </div>
-                ) : (
-                  <form onSubmit={handleSubmit} className="space-y-5">
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2">Display Name</label>
-                      <input type="text" required placeholder="e.g., Bulletin of Vacant Positions - May 2024"
-                        value={formData.filename} onChange={e => setFormData(prev => ({ ...prev, filename: e.target.value }))}
-                        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none transition-all"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2">PDF Document</label>
-                      <div className="relative">
-                        <div className={`border-2 border-dashed rounded-xl p-8 text-center transition-all ${
-                          formData.file_path ? 'border-emerald-200 bg-emerald-50' : 'border-gray-200 hover:border-emerald-400'
-                        }`}>
-                          <Upload className={`mx-auto mb-3 ${formData.file_path ? 'text-emerald-500' : 'text-gray-300'}`} size={32} />
-                          <p className="text-sm text-gray-600 mb-1">{documentFileName || "Select a PDF file to upload"}</p>
-                          <p className="text-[10px] text-gray-400 uppercase font-bold tracking-wider">PDF Only · Max 10MB</p>
-                          <button type="button" onClick={() => fileInputRef.current?.click()} disabled={!!uploadProgress}
-                            className="mt-4 px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg text-xs font-bold hover:shadow-sm transition-all"
-                          >
-                            {uploadProgress || (formData.file_path ? "Change File" : "Choose File")}
-                          </button>
-                        </div>
-                        <input ref={fileInputRef} type="file" accept=".pdf" className="hidden" onChange={handleFileUpload} />
-                      </div>
-                    </div>
-
-                    <div className="flex space-x-3 pt-4">
-                      <button type="button" onClick={closeModal} className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-colors">Cancel</button>
-                      <button type="submit" disabled={!!uploadProgress || !formData.file_path || createPublicationApi.loading || updatePublicationApi.loading}
-                        className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold transition-all shadow-md disabled:opacity-50 flex items-center justify-center space-x-2"
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Date Posted</h4>
+                    <p className="text-gray-700">{formatDate(selected.created_at)}</p>
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Document</h4>
+                    {selected.pdf_url ? (
+                      
+                     <a   href={selected.pdf_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg transition-colors"
                       >
-                        {createPublicationApi.loading || updatePublicationApi.loading ? (
-                          <><Loader2 size={18} className="animate-spin" /><span>Saving...</span></>
-                        ) : (
-                          <span>{modalMode === "create" ? "Publish" : "Save Changes"}</span>
-                        )}
-                      </button>
+                        <FileText size={16} />
+                        View PDF
+                        <ExternalLink size={14} />
+                      </a>
+                    ) : (
+                      <p className="text-gray-400 text-sm">No PDF available</p>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Last Updated</h4>
+                    <p className="text-gray-600 text-sm">{new Date(selected.updated_at).toLocaleString()}</p>
+                  </div>
+                </div>
+
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-5">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      PDF Document <span className="text-red-500">*</span>
+                    </label>
+
+                    {formData.file_path && (
+                      <div className="flex items-center gap-3 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl mb-3">
+                        <FileText size={20} className="text-emerald-600 shrink-0" />
+                        <span className="text-sm text-emerald-800 font-medium truncate">
+                          {formData.filename}
+                        </span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={!!uploadProgress}
+                      className="flex items-center space-x-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {uploadProgress.startsWith("Uploading") ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <Upload size={16} />
+                      )}
+                      <span>
+                        {uploadProgress.startsWith("Uploading") ? "Uploading..."
+                          : formData.file_path ? "Replace PDF"
+                          : "Upload PDF"}
+                      </span>
+                    </button>
+
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/pdf"
+                      onChange={handleFileSelect}
+                      className="hidden"
+                    />
+                    <p className="text-xs text-gray-500 mt-2">PDF only, max 10MB</p>
+                  </div>
+
+                  {(createPublicationApi.error || updatePublicationApi.error) && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
+                      <p className="text-sm text-red-600">
+                        {createPublicationApi.error || updatePublicationApi.error}
+                      </p>
                     </div>
-                  </form>
-                )}
-              </div>
+                  )}
+
+                  <div className="flex space-x-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={closeModal}
+                      disabled={!!uploadProgress}
+                      className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-colors disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        !!uploadProgress ||
+                        !formData.file_path ||
+                        createPublicationApi.loading ||
+                        updatePublicationApi.loading
+                      }
+                      className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
+                    >
+                      {uploadProgress || createPublicationApi.loading || updatePublicationApi.loading ? (
+                        <>
+                          <Loader2 size={16} className="animate-spin" />
+                          <span>{uploadProgress || "Saving..."}</span>
+                        </>
+                      ) : (
+                        <span>{modalMode === "create" ? "Create Vacancy" : "Save Changes"}</span>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              )}
             </motion.div>
           </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Delete Confirmation */}
-      <AnimatePresence>
-        {showDeleteConfirm && toDelete && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl">
-              <div className="text-center">
-                <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4"><Trash2 size={32} /></div>
-                <h3 className="text-xl font-bold text-gray-900 mb-2">Delete Publication?</h3>
-                <p className="text-sm text-gray-500 mb-6">This will permanently remove <b>{toDelete.filename}</b>. This action cannot be undone.</p>
-                <div className="flex space-x-3">
-                  <button onClick={() => setShowDeleteConfirm(false)} className="flex-1 px-4 py-3 bg-gray-100 text-gray-700 rounded-xl font-bold">Cancel</button>
-                  <button onClick={handleDelete} disabled={deletePublicationApi.loading} className="flex-1 px-4 py-3 bg-red-600 text-white rounded-xl font-bold disabled:opacity-50">
-                    {deletePublicationApi.loading ? "Deleting..." : "Delete"}
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
         )}
       </AnimatePresence>
     </div>
