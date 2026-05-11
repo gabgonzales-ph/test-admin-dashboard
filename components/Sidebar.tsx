@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
-import { UserRole } from '@/context/AuthContext';
+import { useAuth, type SectionKey } from '@/context/AuthContext';
 
 interface SidebarProps {
   activeSection: string;
@@ -28,14 +28,13 @@ interface SidebarProps {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   onLogout: () => void;
-  userRole?: UserRole;
 }
 
 interface NavigationItem {
   id: string;
   name: string;
   icon: LucideIcon;
-  roles?: UserRole[];
+  permissionKey?: SectionKey;
 }
 
 export default function Sidebar({
@@ -44,33 +43,31 @@ export default function Sidebar({
   sidebarOpen,
   setSidebarOpen,
   onLogout,
-  userRole
 }: SidebarProps) {
   const [imageError, setImageError] = React.useState(false);
+  const { hasPermission } = useAuth();
 
   const navigationItems: NavigationItem[] = [
-    { id: 'dashboard',        name: 'Dashboard',        icon: Home                                        },
-    { id: 'banners',          name: 'Banners',           icon: LucideImage,   roles: ['admin', 'publisher'] },
-    { id: 'news',             name: 'News',              icon: Newspaper,     roles: ['admin', 'publisher'] },
-    { id: 'disclosure-portal',name: 'Disclosure Portal', icon: FileText,      roles: ['admin', 'uploader']  },
-    { id: 'forms',            name: 'Downloadable Forms',             icon: ClipboardList, roles: ['admin', 'uploader']  },
-    { id: 'publications',     name: 'Publications',      icon: Briefcase,     roles: ['admin', 'publisher'] },
-    { id: 'chatbot',          name: 'Chatbot',           icon: Bot,           roles: ['admin', 'publisher'] },
-    { id: 'categories',       name: 'Categories',        icon: FolderTree,    roles: ['admin', 'publisher'] },
-    { id: 'activity-logs',    name: 'Activity Logs',     icon: Activity                                    },
-    { id: 'users',            name: 'User Management',   icon: UserCog,       roles: ['admin']              },
+    { id: 'dashboard',         name: 'Dashboard',          icon: Home,          permissionKey: 'dashboard'          },
+    { id: 'banners',           name: 'Banners',             icon: LucideImage,   permissionKey: 'banners'            },
+    { id: 'news',              name: 'News',                icon: Newspaper,     permissionKey: 'news'               },
+    { id: 'disclosure-portal', name: 'Disclosure Portal',   icon: FileText,      permissionKey: 'disclosure-portal'  },
+    { id: 'forms',             name: 'Downloadable Forms',  icon: ClipboardList, permissionKey: 'downloadable-forms' },
+    { id: 'publications',      name: 'Publications',        icon: Briefcase,     permissionKey: 'publications'       },
+    { id: 'chatbot',           name: 'Chatbot',             icon: Bot,           permissionKey: 'chatbot'            },
+    { id: 'categories',        name: 'Categories',          icon: FolderTree,    permissionKey: 'categories'         },
+    { id: 'activity-logs',     name: 'Activity Logs',       icon: Activity,      permissionKey: 'activity-logs'      },
+    { id: 'users',             name: 'User Management',     icon: UserCog,       permissionKey: 'user-management'    },
   ];
+
+  const filteredNavigation = navigationItems.filter(
+    (item) => !item.permissionKey || hasPermission(item.permissionKey),
+  );
 
   const slideInLeft = {
     hidden:  { opacity: 0, x: -50 },
-    visible: { opacity: 1, x: 0 }
+    visible: { opacity: 1, x: 0 },
   };
-
-  const filteredNavigation = navigationItems.filter(item => {
-    if (!item.roles) return true;
-    if (!userRole) return false;
-    return item.roles.includes(userRole);
-  });
 
   return (
     <motion.div
@@ -80,8 +77,8 @@ export default function Sidebar({
       transition={{ duration: 0.5 }}
       className={`
         fixed top-4 left-4 bottom-4 z-50 w-72
-        bg-white/90 backdrop-blur-xl 
-        border-r border-emerald-200/30 
+        bg-white/90 backdrop-blur-xl
+        border-r border-emerald-200/30
         shadow-2xl
         transform transition-transform duration-300 ease-in-out
         ${sidebarOpen ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)]'}
@@ -111,7 +108,6 @@ export default function Sidebar({
             <p className="text-xs text-gray-500">Content Management</p>
           </div>
         </div>
-
         <button
           onClick={() => setSidebarOpen(false)}
           className="lg:hidden text-gray-500 hover:text-gray-700 transition-colors"
@@ -127,18 +123,13 @@ export default function Sidebar({
           return (
             <button
               key={item.id}
-              onClick={() => {
-                setActiveSection(item.id);
-                setSidebarOpen(false);
-              }}
+              onClick={() => { setActiveSection(item.id); setSidebarOpen(false); }}
               className={`
                 w-full flex items-center space-x-3 px-4 py-3 rounded-xl
                 transition-all duration-200
-                ${
-                  activeSection === item.id
-                    ? 'bg-linear-to-r from-emerald-500 to-green-600 text-white shadow-lg shadow-emerald-500/30'
-                    : 'text-gray-700 hover:bg-emerald-50 hover:text-emerald-700'
-                }
+                ${activeSection === item.id
+                  ? 'bg-gradient-to-r from-emerald-500 to-green-600 text-white shadow-lg shadow-emerald-500/30'
+                  : 'text-gray-700 hover:bg-emerald-50 hover:text-emerald-700'}
               `}
             >
               <Icon size={20} />
@@ -152,9 +143,7 @@ export default function Sidebar({
       <div className="p-4 pt-0 shrink-0 border-t border-emerald-100/50">
         <button
           onClick={onLogout}
-          className="w-full flex items-center justify-center space-x-2 px-4 py-3 
-                   text-red-600 hover:bg-red-50 rounded-xl
-                   transition-all duration-200 font-medium"
+          className="w-full flex items-center justify-center space-x-2 px-4 py-3 text-red-600 hover:bg-red-50 rounded-xl transition-all duration-200 font-medium"
         >
           <LogOut size={20} />
           <span>Logout</span>

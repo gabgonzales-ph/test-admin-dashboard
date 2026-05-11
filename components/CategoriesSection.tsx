@@ -1,3 +1,5 @@
+//admin-spc-website-main\components\CategoriesSection.tsx
+
 "use client"
 
 import React, { useState, useEffect, useCallback } from "react";

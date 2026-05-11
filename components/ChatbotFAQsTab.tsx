@@ -1,3 +1,5 @@
+//admin-spc-website-main\components\ChatbotFAQsTab.tsx
+
 "use client";
 
 import React, { useState, useEffect } from 'react';

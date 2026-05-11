@@ -5,7 +5,8 @@ import { jwtVerify } from 'jose'
 export interface AuthUser {
   userId: number
   username: string
-  role: 'admin' | 'publisher' | 'uploader'
+  role: string
+  permissions: string[]
 }
 
 const secret = new TextEncoder().encode(process.env.JWT_SECRET || 'super-secret-jwt-key')
@@ -16,12 +17,15 @@ export async function verifyToken(token?: string): Promise<AuthUser | null> {
   try {
     const { payload } = await jwtVerify(token, secret)
 
-    // ✅ Safe explicit conversion
     const user = payload as unknown as AuthUser
 
-    // (Optional) runtime validation
     if (!user.userId || !user.username || !user.role) {
       throw new Error('Invalid token payload')
+    }
+
+    // Ensure permissions is always an array
+    if (!Array.isArray(user.permissions)) {
+      user.permissions = []
     }
 
     return user

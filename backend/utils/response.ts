@@ -1,3 +1,5 @@
+//admin-spc-website-main\backend\utils\response.ts
+
 import { StandardResponse, ErrorResponse } from "@/backend/schemas/responses";
 
 export function successResponse(

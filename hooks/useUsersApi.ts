@@ -1,8 +1,7 @@
-//admin-spc-website-main\hooks\useUsersApi.ts
-
 import { useCallback } from 'react';
 import useApi from './useApi';
 import { apiRequest } from './apiRequest';
+import type { SectionKey } from '@/context/AuthContext';
 
 export function useGetUsers() {
   const apiFunction = useCallback(async (params?: {
@@ -18,6 +17,7 @@ export function useGetUsers() {
     if (params?.search) queryParams.append('search', params.search);
     if (params?.role) queryParams.append('role', params.role);
     if (params?.is_active !== undefined) queryParams.append('is_active', params.is_active.toString());
+    queryParams.append('_', Date.now().toString()); // cache bust
 
     return apiRequest(`/users?${queryParams.toString()}`);
   }, []);
@@ -35,7 +35,8 @@ export function useCreateUser() {
   const apiFunction = useCallback(async (userData: {
     username: string;
     password: string;
-    role: 'admin' | 'publisher' | 'uploader';
+    role: string;
+    permissions: SectionKey[];
   }) => {
     return apiRequest('/users', {
       method: 'POST',
@@ -48,7 +49,8 @@ export function useCreateUser() {
 export function useUpdateUser() {
   const apiFunction = useCallback(async (userId: number, userData: {
     username?: string;
-    role?: 'admin' | 'publisher' | 'uploader';
+    role?: string;
+    permissions?: SectionKey[];
     is_active?: boolean;
   }) => {
     return apiRequest(`/users/${userId}`, {

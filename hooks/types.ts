@@ -1,3 +1,5 @@
+//admin-spc-website-main\hooks\types.ts
+
 /**
  * Represents a successful API response structure.
  * @template T The type of the data payload.

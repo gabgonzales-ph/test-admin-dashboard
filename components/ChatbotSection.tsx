@@ -1,3 +1,5 @@
+//admin-spc-website-main\components\ChatbotSection.tsx
+
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';

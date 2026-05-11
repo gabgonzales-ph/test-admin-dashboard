@@ -19,6 +19,15 @@ import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 import * as bcrypt from 'bcryptjs'
 import { jwtPlugin } from '@/backend/config/jwt'
+import { SECTION_KEYS } from '@/backend/schemas/users'
+
+const literals = SECTION_KEYS.map((k) => t.Literal(k)) as [
+  ReturnType<typeof t.Literal>,
+  ReturnType<typeof t.Literal>,
+  ...ReturnType<typeof t.Literal>[]
+]
+const SECTIONS_T = t.Array(t.String())
+console.log('[SCHEMA] SECTIONS_T:', JSON.stringify(SECTIONS_T, null, 2))
 
 export const userRoutes = new Elysia()
   .use(errorHandler)
@@ -26,14 +35,16 @@ export const userRoutes = new Elysia()
 
   // ─── PUBLIC: Login ──────────────────────────────────────────────────────────
   .post(
+    
     '/users/login',
+    
     async ({ body, jwt, request }) => {
+
+
       try {
         console.log('[LOGIN] Starting login attempt for username:', body.username)
         const { username, password } = body
-        console.log('[LOGIN] Schema validation passed')
 
-        console.log('[LOGIN] Querying database for user...')
         const { data: user, error } = await authenticatedSupabase
           .from('user_accounts')
           .select('*')
@@ -47,11 +58,9 @@ export const userRoutes = new Elysia()
         }
 
         if (!user) {
-          console.log('[LOGIN] User not found or inactive')
           throwAuthenticationError('Invalid username or password')
         }
 
-        console.log('[LOGIN] User found, verifying password...')
         const isValidPassword = await bcrypt.compare(password, user!.password_hash)
 
         if (!isValidPassword) {
@@ -74,20 +83,18 @@ export const userRoutes = new Elysia()
           throwAuthenticationError('Invalid username or password')
         }
 
-        console.log('[LOGIN] Password valid, updating last login...')
         await authenticatedSupabase
           .from('user_accounts')
           .update({ last_login: new Date().toISOString() })
           .eq('user_id', user!.user_id)
 
-        console.log('[LOGIN] Generating JWT token...')
+        // Include permissions in JWT payload
         const token = await jwt.sign({
           userId: user!.user_id,
           username: user!.username,
           role: user!.role || 'authenticated',
+          permissions: user!.permissions ?? [],
         })
-
-        console.log('[LOGIN] Token generated successfully')
 
         await auditHelpers.logLogin(
           user!.user_id,
@@ -110,6 +117,7 @@ export const userRoutes = new Elysia()
               userId: user!.user_id,
               username: user!.username,
               role: user!.role,
+              permissions: user!.permissions ?? [],
             },
           },
           'Login successful',
@@ -130,19 +138,19 @@ export const userRoutes = new Elysia()
   // ─── AUTH MIDDLEWARE ─────────────────────────────────────────────────────────
   .use(authMiddleware)
 
-// ─── AUTHENTICATED: Logout ──────────────────────────────────────────────────
-.post(
-  '/users/logout',
-  async ({ body, user }) => {
-    assertUser(user)
-    const reason = (body as { reason?: string })?.reason ?? 'manual'
-    await auditHelpers.logUserAction(user.userId, 'LOGOUT', 'user_account', user.userId, { reason })
-    return successResponse(null, 'Logout successful')
-  },
-  {
-    body: t.Optional(t.Object({ reason: t.Optional(t.String()) })),
-  }
-)
+  // ─── AUTHENTICATED: Logout ───────────────────────────────────────────────────
+  .post(
+    '/users/logout',
+    async ({ body, user }) => {
+      assertUser(user)
+      const reason = (body as { reason?: string })?.reason ?? 'manual'
+      await auditHelpers.logUserAction(user.userId, 'LOGOUT', 'user_account', user.userId, { reason })
+      return successResponse(null, 'Logout successful')
+    },
+    {
+      body: t.Optional(t.Object({ reason: t.Optional(t.String()) })),
+    },
+  )
 
   // ─── AUTHENTICATED: Get current user ────────────────────────────────────────
   .get('/users/me', async ({ user }) => {
@@ -150,7 +158,7 @@ export const userRoutes = new Elysia()
 
     const { data, error } = await authenticatedSupabase
       .from('user_accounts')
-      .select('user_id, username, role, is_active, last_login, created_at, updated_at')
+      .select('user_id, username, role, permissions, is_active, last_login, created_at, updated_at')
       .eq('user_id', user.userId)
       .single()
 
@@ -230,7 +238,7 @@ export const userRoutes = new Elysia()
 
     let dataQuery = authenticatedSupabase
       .from('user_accounts')
-      .select('user_id, username, role, is_active, last_login, created_at, updated_at')
+      .select('user_id, username, role, permissions, is_active, last_login, created_at, updated_at')
       .order('created_at', { ascending: false })
       .range(from, to)
 
@@ -258,7 +266,7 @@ export const userRoutes = new Elysia()
 
       const { data, error } = await authenticatedSupabase
         .from('user_accounts')
-        .select('user_id, username, role, is_active, last_login, created_at, updated_at')
+        .select('user_id, username, role, permissions, is_active, last_login, created_at, updated_at')
         .eq('user_id', userId)
         .single()
 
@@ -275,9 +283,11 @@ export const userRoutes = new Elysia()
   .post(
     '/users',
     async ({ body, user }) => {
+          console.log('[CREATE USER] body received:', body)  // ← move here
+
       assertUser(user)
 
-      const { username, password, role } = body
+      const { username, password, role, permissions } = body
 
       const { data: existingUsers } = await authenticatedSupabase
         .from('user_accounts')
@@ -290,18 +300,25 @@ export const userRoutes = new Elysia()
 
       const passwordHash = await bcrypt.hash(password, 10)
 
+      // Admin role always gets all permissions regardless of what was passed
+const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions ?? [])]
+
       const { data, error } = await authenticatedSupabase
         .from('user_accounts')
         .insert({
           username,
           password_hash: passwordHash,
           role,
+          permissions: finalPermissions,
           is_active: true,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
-        .select('user_id, username, role, is_active, created_at')
+        .select('user_id, username, role, permissions, is_active, created_at')
         .single()
+
+            console.log('[CREATE USER] supabase error:', error)  // ← add this
+    console.log('[CREATE USER] supabase data:', data)    // ← add this
 
       if (error || !data) throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
 
@@ -309,6 +326,7 @@ export const userRoutes = new Elysia()
         created_by: user.userId,
         username,
         role,
+        permissions: finalPermissions,
       })
 
       return successResponse(data, 'User created successfully')
@@ -317,11 +335,8 @@ export const userRoutes = new Elysia()
       body: t.Object({
         username: t.String({ minLength: 3, maxLength: 100 }),
         password: t.String({ minLength: 6 }),
-        role: t.Union([
-          t.Literal('admin'),
-          t.Literal('publisher'),
-          t.Literal('uploader'),
-        ]),
+        role: t.String({ minLength: 1, maxLength: 50 }),
+        permissions: t.Optional(SECTIONS_T),
       }),
     },
   )
@@ -333,7 +348,7 @@ export const userRoutes = new Elysia()
       assertUser(user)
       const userId = parseInt(params.id)
 
-      const { username, role, is_active } = body
+      const { username, role, permissions, is_active } = body
 
       const { data: currentUser, error: fetchError } = await authenticatedSupabase
         .from('user_accounts')
@@ -358,14 +373,19 @@ export const userRoutes = new Elysia()
         updated_at: new Date().toISOString(),
       }
       if (username) updateData.username = username
-      if (role) updateData.role = role
+      if (role !== undefined) updateData.role = role
+      if (permissions !== undefined) {
+        // If being updated to admin role, always assign all permissions
+        const effectiveRole = role ?? currentUser!.role
+        updateData.permissions = effectiveRole === 'admin' ? SECTION_KEYS : permissions
+      }
       if (is_active !== undefined) updateData.is_active = is_active
 
       const { data, error } = await authenticatedSupabase
         .from('user_accounts')
         .update(updateData)
         .eq('user_id', userId)
-        .select('user_id, username, role, is_active, updated_at')
+        .select('user_id, username, role, permissions, is_active, updated_at')
         .single()
 
       if (error || !data) throw new AppError('Failed to update user', 'INTERNAL_ERROR', 500)
@@ -386,7 +406,7 @@ export const userRoutes = new Elysia()
 
       await auditHelpers.logUserAction(user.userId, 'UPDATE', 'user_account', userId, {
         updated_by: user.userId,
-        changes: { username, role, is_active },
+        changes: { username, role, permissions, is_active },
       })
 
       return successResponse(data, 'User updated successfully')
@@ -395,19 +415,14 @@ export const userRoutes = new Elysia()
       params: t.Object({ id: t.String() }),
       body: t.Object({
         username: t.Optional(t.String({ minLength: 3, maxLength: 100 })),
-        role: t.Optional(
-          t.Union([
-            t.Literal('admin'),
-            t.Literal('publisher'),
-            t.Literal('uploader'),
-          ]),
-        ),
+        role: t.Optional(t.String({ minLength: 1, maxLength: 50 })),
+        permissions: t.Optional(SECTIONS_T),
         is_active: t.Optional(t.Boolean()),
       }),
     },
   )
 
-  // ─── ADMIN: Delete (soft) user ───────────────────────────────────────────────
+  // ─── ADMIN: Delete user ──────────────────────────────────────────────────────
   .delete(
     '/users/:id',
     async ({ params, user }) => {

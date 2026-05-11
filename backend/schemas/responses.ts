@@ -1,3 +1,5 @@
+//admin-spc-website-main\backend\schemas\responses.ts
+
 import { z } from "zod";
 
 export const StandardResponseSchema = z.object({

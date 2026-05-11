@@ -7,6 +7,7 @@ import { verifyToken, type AuthUser } from '@/lib/auth'
 import { authenticatedSupabase } from '@/backend/config/database'
 import { AppError } from '@/backend/middleware/error'
 import { cookies } from 'next/headers'
+import type { SectionKey } from '@/backend/schemas/users'
 
 export type { AuthUser }
 
@@ -16,7 +17,13 @@ export function assertUser(user: AuthUser | null | undefined): asserts user is A
   if (!user) throw new AppError('Unauthorized', 'AUTHENTICATION_ERROR', 401)
 }
 
-// ─── Function-based helpers (original API — for direct handler use) ───────────
+// ─── Admin check ──────────────────────────────────────────────────────────────
+
+export function isAdmin(user: AuthUser): boolean {
+  return user.role === 'admin'
+}
+
+// ─── Function-based helpers ───────────────────────────────────────────────────
 
 async function extractToken(request: Request): Promise<string | undefined> {
   const auth = request.headers.get('authorization')
@@ -31,11 +38,9 @@ export async function getUser(request: Request): Promise<AuthUser | null> {
 }
 
 // ─── Elysia middleware ────────────────────────────────────────────────────────
-// authMiddleware resolves the user from Bearer token or cookie and injects
-// it into ctx. Does NOT throw if unauthenticated — use role guards for that.
 
 export const authMiddleware = new Elysia({ name: 'auth' })
-  .use(jwtPlugin)  // ← was: jwt({ name: 'jwt', secret: ... })
+  .use(jwtPlugin)
   .use(bearer())
 
   .derive({ as: 'global' }, async ({ bearer, request }) => {
@@ -58,33 +63,62 @@ export const authMiddleware = new Elysia({ name: 'auth' })
     return { user, authenticatedSupabase, token }
   })
 
-// ─── Role guards ──────────────────────────────────────────────────────────────
-// Math.random() in the name prevents Elysia's plugin registry from
-// deduplicating guards that have different allowedRoles but identical
-// structure. Without it, all guards collapse to the first one registered.
+// ─── Auth-only guard (any logged-in user) ────────────────────────────────────
 
-const makeRoleGuard = (allowedRoles: AuthUser['role'][]) => {
-  const roles = [...allowedRoles]
-  return new Elysia({ name: `role-guard-${roles.join('-')}-${Math.random()}` })
+export const requireAuth = () =>
+  new Elysia({ name: `require-auth-${Math.random()}` })
     .onBeforeHandle({ as: 'global' }, (ctx: any) => {
       const user: AuthUser | null = ctx.user
       if (!user) {
         ctx.set.status = 401
         throw new AppError('No authorization token provided', 'AUTHENTICATION_ERROR', 401)
       }
-      if (!roles.includes(user.role)) {
+    })
+
+// ─── Admin-only guard ─────────────────────────────────────────────────────────
+
+export const requireAdmin = () =>
+  new Elysia({ name: `require-admin-${Math.random()}` })
+    .onBeforeHandle({ as: 'global' }, (ctx: any) => {
+      const user: AuthUser | null = ctx.user
+      if (!user) {
+        ctx.set.status = 401
+        throw new AppError('No authorization token provided', 'AUTHENTICATION_ERROR', 401)
+      }
+      if (!isAdmin(user)) {
+        ctx.set.status = 403
+        throw new AppError('Access denied. Admin role required.', 'AUTHORIZATION_ERROR', 403)
+      }
+    })
+
+// ─── Permission-based guard ───────────────────────────────────────────────────
+// Admin bypasses all permission checks.
+// Other users must have the section key in their permissions array.
+
+export const requirePermission = (section: SectionKey) =>
+  new Elysia({ name: `require-permission-${section}-${Math.random()}` })
+    .onBeforeHandle({ as: 'global' }, (ctx: any) => {
+      const user: AuthUser | null = ctx.user
+      if (!user) {
+        ctx.set.status = 401
+        throw new AppError('No authorization token provided', 'AUTHENTICATION_ERROR', 401)
+      }
+      if (isAdmin(user)) return // admin always passes
+      const permissions: string[] = user.permissions ?? []
+      if (!permissions.includes(section)) {
         ctx.set.status = 403
         throw new AppError(
-          `Access denied. Required roles: ${roles.join(', ')}`,
+          `Access denied. Required permission: ${section}`,
           'AUTHORIZATION_ERROR',
           403,
         )
       }
     })
-}
 
-export const requireAuth             = () => makeRoleGuard(['admin', 'publisher', 'uploader'])
-export const requireAdmin            = () => makeRoleGuard(['admin'])
-export const requireAdminOrPublisher = () => makeRoleGuard(['admin', 'publisher'])
-export const requireAdminOrUploader  = () => makeRoleGuard(['admin', 'publisher', 'uploader'])
-export const requireAnyRole          = () => makeRoleGuard(['admin', 'publisher', 'uploader'])
+// ─── Legacy aliases (kept for any routes not yet migrated) ───────────────────
+// These all resolve to requireAuth so the app doesn't break during transition.
+// Remove once all routes are updated to use requirePermission().
+
+export const requireAdminOrPublisher = requireAuth
+export const requireAdminOrUploader  = requireAuth
+export const requireAnyRole          = requireAuth

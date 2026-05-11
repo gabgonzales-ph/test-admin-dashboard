@@ -1,3 +1,5 @@
+//admin-spc-website-main\components\ActivityLogsSection.tsx
+
 "use client"
 
 import { useState, useEffect, useCallback } from "react";

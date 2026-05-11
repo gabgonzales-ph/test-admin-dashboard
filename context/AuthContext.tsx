@@ -3,14 +3,29 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLogin } from '@/hooks';
-import { useSessionTimeout } from "@/hooks/useSessionTimeout";
 
-export type UserRole = 'admin' | 'publisher' | 'uploader';
+export type UserRole = string;
+
+export const SECTION_KEYS = [
+  'dashboard',
+  'banners',
+  'news',
+  'disclosure-portal',
+  'downloadable-forms',
+  'publications',
+  'chatbot',
+  'categories',
+  'activity-logs',
+  'user-management',
+] as const;
+
+export type SectionKey = typeof SECTION_KEYS[number];
 
 export interface User {
   userId: number;
   username: string;
   role: UserRole;
+  permissions: string[];
   is_active?: boolean;
   last_login?: string;
   created_at?: string;
@@ -27,8 +42,8 @@ export interface AuthContextType {
   isLoading: boolean;
   login: (username: string, password: string) => Promise<boolean>;
   logout: (reason?: 'manual' | 'idle_timeout' | 'absolute_timeout') => Promise<void>;
-  hasRole: (roles: UserRole | UserRole[]) => boolean;
-  canAccess: (requiredRoles: UserRole[]) => boolean;
+  hasPermission: (section: SectionKey) => boolean;
+  isAdmin: () => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -41,14 +56,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const initAuth = async () => {
-      const token = localStorage.getItem('token');
-      const storedUser = localStorage.getItem('user');
+      const token = sessionStorage.getItem('token');
+      const storedUser = sessionStorage.getItem('user');
       if (token && storedUser) {
         try {
-          setUser(JSON.parse(storedUser) as User);
+          const parsed = JSON.parse(storedUser) as User;
+          if (!Array.isArray(parsed.permissions)) parsed.permissions = [];
+          setUser(parsed);
         } catch {
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
+          sessionStorage.removeItem('token');
+          sessionStorage.removeItem('user');
         }
       }
       setIsLoading(false);
@@ -62,26 +79,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
+          Authorization: `Bearer ${sessionStorage.getItem('token')}`,
         },
         body: JSON.stringify({ reason }),
       });
     } catch (error) {
       console.error('Logout error:', error);
     } finally {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
+      sessionStorage.removeItem('token');
+      sessionStorage.removeItem('user');
       setUser(null);
       const redirectUrl = reason === 'manual' ? '/login' : `/login?reason=${reason}`;
       router.push(redirectUrl);
       router.refresh();
     }
   }, [router]);
-
-  useSessionTimeout({
-    enabled: !!user && !isLoading,
-    onLogout: () => logout('idle_timeout'),
-  });
 
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
@@ -100,8 +112,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           (response as { data?: LoginResponse }).data?.user;
 
         if (token && userData) {
-          localStorage.setItem('token', token);
-          localStorage.setItem('user', JSON.stringify(userData));
+          if (!Array.isArray(userData.permissions)) userData.permissions = [];
+          sessionStorage.setItem('token', token);
+          sessionStorage.setItem('user', JSON.stringify(userData));
           setUser(userData);
           return true;
         }
@@ -113,19 +126,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const hasRole = (roles: UserRole | UserRole[]): boolean => {
-    if (!user) return false;
-    return (Array.isArray(roles) ? roles : [roles]).includes(user.role);
-  };
+  const isAdmin = (): boolean => user?.role === 'admin';
 
-  const canAccess = (requiredRoles: UserRole[]): boolean => {
+  const hasPermission = (section: SectionKey): boolean => {
     if (!user) return false;
-    return requiredRoles.includes(user.role);
+    if (isAdmin()) return true;
+    return user.permissions.includes(section);
   };
 
   return (
     <AuthContext.Provider
-      value={{ user, isAuthenticated: !!user, isLoading, login, logout, hasRole, canAccess }}
+      value={{ user, isAuthenticated: !!user, isLoading, login, logout, hasPermission, isAdmin }}
     >
       {children}
     </AuthContext.Provider>
@@ -140,32 +151,13 @@ export function useAuth() {
   return context;
 }
 
-interface ProtectedProps {
-  children: ReactNode;
-  roles: UserRole[];
-  fallback?: ReactNode;
-}
-
-export function Protected({ children, roles, fallback }: ProtectedProps) {
-  const { canAccess, isLoading } = useAuth();
-  if (isLoading) return <div>Loading...</div>;
-  if (!canAccess(roles)) return <>{fallback || <div>Access Denied</div>}</>;
-  return <>{children}</>;
-}
-
 export function usePermissions() {
-  const { user, hasRole, canAccess } = useAuth();
+  const { user, hasPermission, isAdmin } = useAuth();
   return {
-    isAdmin: hasRole('admin'),
-    isPublisher: hasRole('publisher'),
-    isUploader: hasRole('uploader'),
-    canManageUsers: hasRole('admin'),
-    canPublish: hasRole(['admin', 'publisher']),
-    canUpload: hasRole(['admin', 'publisher', 'uploader']),
-    canEditAll: hasRole(['admin', 'publisher']),
-    canEditOwn: hasRole(['admin', 'publisher', 'uploader']),
-    canDelete: hasRole(['admin', 'publisher']),
-    canAccess,
+    isAdmin: isAdmin(),
+    canManageUsers: isAdmin(),
+    hasPermission,
     role: user?.role,
+    permissions: user?.permissions ?? [],
   };
 }
