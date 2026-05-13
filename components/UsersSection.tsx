@@ -25,7 +25,7 @@ import {
 import { usePermissions, SECTION_KEYS, type SectionKey } from '@/context/AuthContext';
 
 const SECTION_LABELS: Record<SectionKey, string> = {
-  'dashboard':          'Dashboard',
+
   'banners':            'Banners',
   'news':               'News',
   'disclosure-portal':  'Disclosure Portal',

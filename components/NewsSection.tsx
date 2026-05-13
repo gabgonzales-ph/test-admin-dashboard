@@ -45,7 +45,7 @@ interface Article {
   excerpt: string | null;
   body: string | null;
   featured_media_id: number | null;
-  author_id: number | null;
+  author: string | null;
   category_id: number | null;
   published_at: string | null;
   status: ArticleStatus;
@@ -438,10 +438,10 @@ export default function NewsSection() {
                             <Calendar size={14} />
                             <span>{new Date(article.created_at).toLocaleDateString()}</span>
                           </div>
-                          {article.author_id && (
+                          {article.author && (
                             <div className="flex items-center space-x-1">
                               <User size={14} />
-                              <span>Author {article.author_id}</span>
+                              <span>{article.author}</span>
                             </div>
                           )}
                         </div>
@@ -503,7 +503,7 @@ export default function NewsSection() {
                       <p className="text-gray-600 mb-2 line-clamp-2">{article.excerpt || 'No excerpt available'}</p>
                       <div className="flex items-center space-x-4 text-sm text-gray-500">
                         <span>{new Date(article.created_at).toLocaleString()}</span>
-                        {article.author_id && <><span>•</span><span>Author {article.author_id}</span></>}
+                        {article.author && <><span>•</span><span>Author {article.author}</span></>}
                       </div>
                     </div>
                     <div className="flex items-center space-x-2">

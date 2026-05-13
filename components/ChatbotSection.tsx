@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import {
   Bot, HelpCircle, Briefcase, MessageSquare, RefreshCw,
   Mail, Phone, Clock, ChevronLeft, ChevronRight,
+  Globe,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import ChatbotFAQsTab from '@/components/ChatbotFAQsTab';
@@ -23,6 +24,7 @@ interface UserMessage {
   subject:     string;
   message:     string;
   source_node: string;
+  ip_address:  string | null;  // ← add this
 }
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode; description: string }[] = [
@@ -177,14 +179,21 @@ export default function ChatbotSection() {
                             <div className="flex flex-col space-y-3">
                               <p className="text-xs text-emerald-700 uppercase tracking-widest font-bold">Contact Details</p>
                               <div className="flex flex-wrap gap-6">
-                                <div className="flex items-center gap-2 text-sm text-gray-700 bg-white px-3 py-2 rounded-lg border border-emerald-100 shadow-sm">
+                                <div className="flex items-center gap-2 text-sm text-gray-700 bg-white px-3 py-2 rounded-lg  ">
                                   <Mail size={14} className="text-emerald-500 shrink-0" />
                                   <a href={`mailto:${msg.email}`} className="hover:text-emerald-700 underline underline-offset-2">{msg.email}</a>
                                 </div>
-                                <div className="flex items-center gap-2 text-sm text-gray-700 bg-white px-3 py-2 rounded-lg border border-emerald-100 shadow-sm">
+                                <div className="flex items-center gap-2 text-sm text-gray-700 bg-white px-3 py-2 rounded-lg  ">
                                   <Phone size={14} className="text-emerald-500 shrink-0" />
                                   <a href={`tel:${msg.phone}`} className="hover:text-emerald-700 underline underline-offset-2">{msg.phone}</a>
+
                                 </div>
+                                                                  {msg.ip_address && (
+  <div className="flex items-center gap-2 text-sm text-gray-700 bg-white px-3 py-2 rounded-lg ">
+    <Globe size={14} className="text-emerald-500 shrink-0" />
+    <span className="font-mono text-sm">{msg.ip_address}</span>
+  </div>
+)}
                               </div>
                             </div>
                           </td>

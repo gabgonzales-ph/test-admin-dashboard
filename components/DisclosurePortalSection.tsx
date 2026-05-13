@@ -236,8 +236,8 @@ export default function DisclosurePortalSection() {
 
   // ─── Permissions ───────────────────────────────────────────────────────────
 
-  const canEdit = (doc: DisclosureDocument) =>
-    hasPermission('disclosure-portal') && (isAdmin() || doc.uploaded_by === user?.userId)
+const canEdit = (doc: DisclosureDocument) =>
+  hasPermission('disclosure-portal')
 
   const activeCategoryLabel = CATEGORIES.find(c => c.id === activeCategory)?.label ?? ''
 
@@ -422,7 +422,7 @@ export default function DisclosurePortalSection() {
                               ? <ToggleRight size={20} className="text-emerald-600" />
                               : <ToggleLeft  size={20} />}
                           </button>
-                          {isAdmin() && (
+                          {canEdit(doc) && (
                             <button onClick={() => confirmDelete(doc)}
                               className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                               title="Delete"
