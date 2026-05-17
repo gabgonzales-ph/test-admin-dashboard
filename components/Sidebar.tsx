@@ -48,7 +48,7 @@ export default function Sidebar({
   const { hasPermission } = useAuth();
 
   const navigationItems: NavigationItem[] = [
-    { id: 'dashboard',         name: 'Dashboard',          icon: Home,          permissionKey: 'dashboard'          },
+    { id: 'dashboard',         name: 'Dashboard',          icon: Home,                 },
     { id: 'banners',           name: 'Banners',             icon: LucideImage,   permissionKey: 'banners'            },
     { id: 'news',              name: 'News',                icon: Newspaper,     permissionKey: 'news'               },
     { id: 'disclosure-portal', name: 'Disclosure Portal',   icon: FileText,      permissionKey: 'disclosure-portal'  },

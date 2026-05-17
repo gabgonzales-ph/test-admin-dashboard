@@ -17,7 +17,7 @@ export const auditHelpers = {
     request?: AuditRequestCtx
   ) => {
     try {
-      const { error } = await authenticatedSupabase
+      const { data, error } = await authenticatedSupabase
         .from('audit_log')
         .insert({
           user_id,
@@ -29,6 +29,9 @@ export const auditHelpers = {
           user_agent: request?.user_agent ?? null,
           created_at: new Date().toISOString()
         })
+        .select()
+
+      console.log('[AUDIT] Insert result:', JSON.stringify({ data, error }, null, 2))
 
       if (error) console.error('[AUDIT] Insert error:', error)
     } catch (err) {
@@ -37,9 +40,9 @@ export const auditHelpers = {
   },
 
   logLogin: async (
-    user_id: number, 
-    success: boolean, 
-    details?: unknown, 
+    user_id: number,
+    success: boolean,
+    details?: unknown,
     request?: AuditRequestCtx
   ) => {
     await auditHelpers.logUserAction(
@@ -54,22 +57,22 @@ export const auditHelpers = {
 
   logLogout: async (user_id: number, request?: AuditRequestCtx) => {
     await auditHelpers.logUserAction(
-      user_id, 
-      'LOGOUT', 
-      'user_account', 
-      user_id, 
-      undefined, 
+      user_id,
+      'LOGOUT',
+      'user_account',
+      user_id,
+      undefined,
       request
     )
   },
 
   logPasswordChange: async (user_id: number, request?: AuditRequestCtx) => {
     await auditHelpers.logUserAction(
-      user_id, 
-      'PASSWORD_CHANGE', 
-      'user_account', 
-      user_id, 
-      undefined, 
+      user_id,
+      'PASSWORD_CHANGE',
+      'user_account',
+      user_id,
+      undefined,
       request
     )
   },
@@ -110,35 +113,35 @@ export const auditHelpers = {
   },
 
   logFileUpload: async (
-    user_id: number | null, 
-    file_type: string, 
-    file_path: string, 
+    user_id: number | null,
+    file_type: string,
+    file_path: string,
     entity_id?: number,
     request?: AuditRequestCtx
   ) => {
     await auditHelpers.logUserAction(
-      user_id, 
-      'FILE_UPLOAD', 
-      file_type, 
-      entity_id, 
-      { file_path }, 
+      user_id,
+      'FILE_UPLOAD',
+      file_type,
+      entity_id,
+      { file_path },
       request
     )
   },
 
   logFileDelete: async (
-    user_id: number | null, 
-    file_type: string, 
-    file_path: string, 
+    user_id: number | null,
+    file_type: string,
+    file_path: string,
     entity_id?: number,
     request?: AuditRequestCtx
   ) => {
     await auditHelpers.logUserAction(
-      user_id, 
-      'FILE_DELETE', 
-      file_type, 
-      entity_id, 
-      { file_path }, 
+      user_id,
+      'FILE_DELETE',
+      file_type,
+      entity_id,
+      { file_path },
       request
     )
   }

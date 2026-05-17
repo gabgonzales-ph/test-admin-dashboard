@@ -131,7 +131,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 const hasPermission = (section: SectionKey): boolean => {
   if (!user) return false;
   if (isAdmin()) return true;
-  if (section === 'dashboard') return true;
   return user.permissions.includes(section);
 };
 

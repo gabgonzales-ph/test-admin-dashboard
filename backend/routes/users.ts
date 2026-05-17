@@ -22,7 +22,7 @@ import { jwtPlugin } from '@/backend/config/jwt'
 import { SECTION_KEYS } from '@/backend/schemas/users'
 
 const SECTIONS_T = t.Array(t.String())
-console.log('[SCHEMA] SECTIONS_T:', JSON.stringify(SECTIONS_T, null, 2))
+
 
 const ROLE_T = t.Union([t.Literal('admin'), t.Literal('staff')])
 
@@ -314,8 +314,6 @@ const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions
         .select('user_id, username, role, permissions, is_active, created_at')
         .single()
 
-            console.log('[CREATE USER] supabase error:', error)  // ← add this
-    console.log('[CREATE USER] supabase data:', data)    // ← add this
 
       if (error || !data) throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
 
