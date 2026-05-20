@@ -117,3 +117,4 @@ export const throwAuthenticationError = (message: string = 'Authentication requi
 export const throwAuthorizationError = (message: string = 'Insufficient permissions') => {
   throw new AppError(message, 'AUTHORIZATION_ERROR', 403)
 }
+

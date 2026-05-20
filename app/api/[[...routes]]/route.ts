@@ -1,7 +1,7 @@
-//admin-spc-website-main\app\api\[[...routes]]\route.ts
+// admin-spc-website-main/app/api/[[...routes]]/route.ts
 
 import { cookies } from 'next/headers';
-import { app } from '@/backend/elysia'; // Bun runtime can handle this cleanly
+import { app } from '@/backend/elysia';
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -47,13 +47,12 @@ export async function POST(request: Request) {
       console.log('[HANDLER] Login detected, setting cookie...');
       try {
         const data = await response.clone().json();
-
         if (data.success && data.data?.token) {
           cookieStore.set('token', data.data.token, {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
             sameSite: 'lax',
-            maxAge: 60 * 60 * 24 * 7, // 7 days
+            maxAge: 60 * 60 * 24 * 7,
             path: '/',
           });
           console.log('[HANDLER] Token cookie set.');
@@ -88,9 +87,8 @@ export async function POST(request: Request) {
   }
 }
 
-// ✅ Other verbs
-export const PUT = handleRequest;
-export const DELETE = handleRequest;
-export const PATCH = handleRequest;
-export const HEAD = handleRequest;
+export const PUT     = handleRequest;
+export const DELETE  = handleRequest;
+export const PATCH   = handleRequest;
+export const HEAD    = handleRequest;
 export const OPTIONS = handleRequest;
