@@ -155,7 +155,7 @@ export default function ChatbotSection() {
   // ── Scroll to bottom ──────────────────────────────────────────────────
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages]);
 
   // ── Realtime: messages in selected conversation ───────────────────────
@@ -173,13 +173,10 @@ export default function ChatbotSection() {
           event:  'INSERT',
           schema: 'public',
           table:  'chat_messages',
-          // No server-side filter — filter client-side to avoid replica identity issues
         },
         (payload) => {
           const row = payload.new as ChatMessageRow;
-          // Only handle messages for the currently open conversation
           if (row.conversation_id !== selectedConv.id) return;
-          // mergeMessage deduplicates — safe whether optimistic or realtime arrives first
           setMessages(prev => mergeMessage(prev, row));
         }
       )
@@ -236,8 +233,6 @@ export default function ChatbotSection() {
       if (!res.ok) throw new Error(`${res.status}`);
       const json = await res.json();
 
-      // Append using mergeMessage — Realtime may also fire for this row,
-      // mergeMessage ensures it only appears once regardless of order
       setMessages(prev => mergeMessage(prev, json.data));
 
       if (selectedConv.status === 'open') {
@@ -247,7 +242,6 @@ export default function ChatbotSection() {
         );
       }
     } catch {
-      // Restore text if send failed
       setReplyText(content);
     } finally {
       setSending(false);
