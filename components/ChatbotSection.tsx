@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import {
   Bot, HelpCircle, Briefcase, MessageSquare, RefreshCw,
   Mail, Phone, Globe, Clock, Send, X,
-  CheckCheck, Circle, Tag,
+  CheckCheck, Circle, Tag, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { useAuth } from '@/context/AuthContext';
@@ -51,6 +51,8 @@ interface Conversation {
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────
+
+const ITEMS_PER_PAGE = 10;
 
 const TABS: { id: Tab; label: string; icon: React.ReactNode; description: string }[] = [
   { id: 'faqs',     label: 'Tanong o Suhestiyon', icon: <HelpCircle size={18} />, description: 'Frequently asked questions served by the chatbot' },
@@ -104,10 +106,20 @@ export default function ChatbotSection() {
   const [sending,        setSending]        = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [activeTab,      setActiveTab]      = useState<Tab>('faqs');
+  
+  // Pagination State
+  const [currentPage,    setCurrentPage]    = useState(1);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const channelRef     = useRef<ReturnType<typeof supabaseRealtime.channel> | null>(null);
   const convChannelRef = useRef<ReturnType<typeof supabaseRealtime.channel> | null>(null);
+
+  // Reset pagination page whenever the status filter changes
+  const handleFilterChange = (status: ConvStatus | 'all') => {
+    setStatusFilter(status);
+    setSelectedConv(null);
+    setCurrentPage(1);
+  };
 
   // ── Fetch conversations ───────────────────────────────────────────────
 
@@ -271,10 +283,16 @@ export default function ChatbotSection() {
     }
   }
 
-  // ── Derived ───────────────────────────────────────────────────────────
+  // ── Derived & Pagination Data ─────────────────────────────────────────
 
   const totalUnread = conversations.reduce((n, c) => n + c.unread_count, 0);
   const current     = TABS.find(t => t.id === activeTab)!;
+
+  const totalPages  = Math.ceil(conversations.length / ITEMS_PER_PAGE) || 1;
+  const paginatedConversations = conversations.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  );
 
   // ── Render ────────────────────────────────────────────────────────────
 
@@ -308,7 +326,8 @@ export default function ChatbotSection() {
       <motion.div variants={fadeInUp} initial="hidden" animate="visible" transition={{ delay: 0.05 }}
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl shadow-lg overflow-hidden"
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+        {/* Responsive Header Container */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-4 sm:px-6 py-4 border-b border-gray-100 gap-3">
           <div className="flex items-center gap-3">
             <MessageSquare size={20} className="text-emerald-600" />
             <h3 className="text-base font-semibold text-gray-800">Live Inbox</h3>
@@ -316,12 +335,12 @@ export default function ChatbotSection() {
               <span className="text-xs text-gray-400">{conversations.length} conversations</span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1 text-xs">
+          <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+            <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1 text-xs overflow-x-auto max-w-[80vw] sm:max-w-none scrollbar-none">
               {(['all', 'open', 'assigned', 'closed'] as const).map(s => (
                 <button key={s}
-                  onClick={() => { setStatusFilter(s); setSelectedConv(null); }}
-                  className={`px-2.5 py-1 rounded-md capitalize font-medium transition-colors ${
+                  onClick={() => handleFilterChange(s)}
+                  className={`px-2.5 py-1 rounded-md capitalize font-medium transition-colors whitespace-nowrap ${
                     statusFilter === s
                       ? 'bg-white text-emerald-700 shadow-sm'
                       : 'text-gray-500 hover:text-gray-700'
@@ -332,70 +351,99 @@ export default function ChatbotSection() {
               ))}
             </div>
             <button onClick={fetchConversations} disabled={loadingConvs}
-              className="flex items-center gap-1 text-xs text-gray-500 hover:text-emerald-600 transition-colors disabled:opacity-50 px-2 py-1"
+              className="flex items-center gap-1 text-xs text-gray-500 hover:text-emerald-600 transition-colors disabled:opacity-50 px-2 py-1 shrink-0"
             >
               <RefreshCw size={13} className={loadingConvs ? 'animate-spin' : ''} />
             </button>
           </div>
         </div>
 
-        <div className="flex h-[520px]">
+        <div className="flex h-[540px]">
 
-          {/* Left — conversation list */}
-          <div className="w-72 shrink-0 border-r border-gray-100 overflow-y-auto">
-            {loadingConvs ? (
-              <div className="flex items-center justify-center h-full text-gray-400 text-sm gap-2">
-                <RefreshCw size={14} className="animate-spin" /> Loading…
-              </div>
-            ) : convError ? (
-              <div className="flex flex-col items-center justify-center h-full gap-2 p-4">
-                <span className="text-sm text-red-500 text-center">{convError}</span>
-                <button onClick={fetchConversations}
-                  className="px-3 py-1.5 text-xs bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
-                >Retry</button>
-              </div>
-            ) : conversations.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-gray-400 gap-2">
-                <MessageSquare size={28} className="opacity-30" />
-                <span className="text-sm">No conversations yet.</span>
-              </div>
-            ) : (
-              conversations.map(conv => (
-                <button key={conv.id}
-                  onClick={() => setSelectedConv(conv)}
-                  className={`w-full text-left px-4 py-3.5 border-b border-gray-50 transition-colors hover:bg-emerald-50/40 ${
-                    selectedConv?.id === conv.id ? 'bg-emerald-50/60 border-l-2 border-l-emerald-500' : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-semibold text-gray-800 truncate">{conv.full_name}</span>
-                        {conv.unread_count > 0 && (
-                          <span className="shrink-0 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
-                            {conv.unread_count}
-                          </span>
-                        )}
+          {/* Left — conversation list container (Responsive Toggle) */}
+          <div className={`w-full md:w-72 shrink-0 md:border-r border-gray-100 flex flex-col justify-between bg-white/40 ${
+            selectedConv ? 'hidden md:flex' : 'flex'
+          }`}>
+            <div className="flex-1 overflow-y-auto">
+              {loadingConvs ? (
+                <div className="flex items-center justify-center h-full text-gray-400 text-sm gap-2">
+                  <RefreshCw size={14} className="animate-spin" /> Loading…
+                </div>
+              ) : convError ? (
+                <div className="flex flex-col items-center justify-center h-full gap-2 p-4">
+                  <span className="text-sm text-red-500 text-center">{convError}</span>
+                  <button onClick={fetchConversations}
+                    className="px-3 py-1.5 text-xs bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
+                  >Retry</button>
+                </div>
+              ) : paginatedConversations.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-full text-gray-400 gap-2">
+                  <MessageSquare size={28} className="opacity-30" />
+                  <span className="text-sm">No conversations yet.</span>
+                </div>
+              ) : (
+                paginatedConversations.map(conv => (
+                  <button key={conv.id}
+                    onClick={() => setSelectedConv(conv)}
+                    className={`w-full text-left px-4 py-3.5 border-b border-gray-50 transition-colors hover:bg-emerald-50/40 ${
+                      selectedConv?.id === conv.id ? 'bg-emerald-50/60 border-l-2 border-l-emerald-500' : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-semibold text-gray-800 truncate">{conv.full_name}</span>
+                          {conv.unread_count > 0 && (
+                            <span className="shrink-0 w-4 h-4 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                              {conv.unread_count}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-gray-500 truncate mt-0.5">
+                          {conv.last_message?.content ?? conv.subject}
+                        </p>
                       </div>
-                      <p className="text-xs text-gray-500 truncate mt-0.5">
-                        {conv.last_message?.content ?? conv.subject}
-                      </p>
+                      <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-full font-medium ${STATUS_STYLES[conv.status]}`}>
+                        {conv.status}
+                      </span>
                     </div>
-                    <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-full font-medium ${STATUS_STYLES[conv.status]}`}>
-                      {conv.status}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 mt-1.5 text-[10px] text-gray-400">
-                    <Clock size={9} />
-                    {formatDate(conv.created_at)}
-                  </div>
+                    <div className="flex items-center gap-1 mt-1.5 text-[10px] text-gray-400">
+                      <Clock size={9} />
+                      {formatDate(conv.created_at)}
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+
+            {/* Pagination Controls at the Bottom of Left Pane */}
+            {conversations.length > ITEMS_PER_PAGE && (
+              <div className="flex items-center justify-between px-3 py-2 border-t border-gray-100 bg-gray-50/70 select-none shrink-0">
+                <button
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                  className="p-1 text-gray-500 hover:text-emerald-600 disabled:opacity-30 disabled:hover:text-gray-500 transition-colors rounded-md hover:bg-gray-200/50"
+                >
+                  <ChevronLeft size={16} />
                 </button>
-              ))
+                <span className="text-[11px] font-medium text-gray-500">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <button
+                  disabled={currentPage === totalPages}
+                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                  className="p-1 text-gray-500 hover:text-emerald-600 disabled:opacity-30 disabled:hover:text-gray-500 transition-colors rounded-md hover:bg-gray-200/50"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
             )}
           </div>
 
-          {/* Right — message thread */}
-          <div className="flex-1 flex flex-col min-w-0">
+          {/* Right — message thread (Responsive Toggle) */}
+          <div className={`flex-1 flex flex-col min-w-0 ${
+            selectedConv ? 'flex' : 'hidden md:flex'
+          }`}>
             {!selectedConv ? (
               <div className="flex flex-col items-center justify-center h-full text-gray-400 gap-2">
                 <MessageSquare size={32} className="opacity-20" />
@@ -404,39 +452,47 @@ export default function ChatbotSection() {
             ) : (
               <>
                 {/* Thread header */}
-                <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-4 shrink-0">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-gray-800 text-sm">{selectedConv.full_name}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${STATUS_STYLES[selectedConv.status]}`}>
-                        {selectedConv.status}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-400 flex-wrap">
-                      <span className="flex items-center gap-1"><Mail size={10} />{selectedConv.email}</span>
-                      <span className="flex items-center gap-1"><Phone size={10} />{selectedConv.phone}</span>
-                      {selectedConv.ip_address && (
-                        <span className="flex items-center gap-1"><Globe size={10} />{selectedConv.ip_address}</span>
-                      )}
+                <div className="px-4 sm:px-5 py-3 border-b border-gray-100 flex items-center justify-between gap-4 shrink-0 bg-white">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {/* Meta Messenger Style Back Arrow Key on Mobile View */}
+                    <button
+                      onClick={() => setSelectedConv(null)}
+                      className="p-1 -ml-1 text-gray-500 hover:text-emerald-600 md:hidden rounded-lg hover:bg-gray-100 transition-colors shrink-0"
+                    >
+                      <ChevronLeft size={22} />
+                    </button>
+                    
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-gray-800 text-sm truncate">{selectedConv.full_name}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${STATUS_STYLES[selectedConv.status]}`}>
+                          {selectedConv.status}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-400 flex-wrap overflow-hidden max-w-[50vw] sm:max-w-none">
+                        <span className="flex items-center gap-1 truncate"><Mail size={10} className="shrink-0" />{selectedConv.email}</span>
+                        <span className="flex items-center gap-1 truncate sm:inline-flex hidden"><Phone size={10} className="shrink-0" />{selectedConv.phone}</span>
+                      </div>
                     </div>
                   </div>
+                  
                   <div className="flex items-center gap-1.5 shrink-0">
                     {selectedConv.status !== 'closed' && (
                       <button onClick={() => handleStatusChange('closed')} disabled={updatingStatus}
                         className="flex items-center gap-1 px-2.5 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-lg transition-colors disabled:opacity-50"
                       >
-                        <CheckCheck size={12} /> Close
+                        <CheckCheck size={12} /> <span className="hidden sm:inline">Close</span>
                       </button>
                     )}
                     {selectedConv.status === 'closed' && (
                       <button onClick={() => handleStatusChange('open')} disabled={updatingStatus}
                         className="flex items-center gap-1 px-2.5 py-1.5 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition-colors disabled:opacity-50"
                       >
-                        <Tag size={12} /> Reopen
+                        <Tag size={12} /> <span className="hidden sm:inline">Reopen</span>
                       </button>
                     )}
                     <button onClick={() => setSelectedConv(null)}
-                      className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                      className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors hidden md:block"
                     >
                       <X size={14} />
                     </button>
@@ -444,7 +500,7 @@ export default function ChatbotSection() {
                 </div>
 
                 {/* Messages */}
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+                <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3 bg-gray-50/30">
                   {loadingMsgs ? (
                     <div className="flex items-center justify-center h-full text-gray-400 text-sm gap-2">
                       <RefreshCw size={14} className="animate-spin" /> Loading messages…
@@ -458,7 +514,7 @@ export default function ChatbotSection() {
                       <div key={`${msg.id}-${index}`}
                         className={`flex ${msg.sender_type === 'agent' ? 'justify-end' : 'justify-start'}`}
                       >
-                        <div className={`max-w-[75%] px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed ${
+                        <div className={`max-w-[85%] sm:max-w-[75%] px-3.5 py-2.5 rounded-2xl text-sm leading-relaxed ${
                           msg.sender_type === 'agent'
                             ? 'bg-emerald-500 text-white rounded-br-sm'
                             : 'bg-gray-100 text-gray-800 rounded-bl-sm'
@@ -477,7 +533,7 @@ export default function ChatbotSection() {
                 </div>
 
                 {/* Reply box */}
-                <div className="px-4 py-3 border-t border-gray-100 shrink-0">
+                <div className="px-4 py-3 border-t border-gray-100 shrink-0 bg-white">
                   {selectedConv.status === 'closed' ? (
                     <p className="text-xs text-gray-400 text-center py-1">
                       This conversation is closed. Reopen it to reply.
@@ -493,9 +549,9 @@ export default function ChatbotSection() {
                             handleSendReply();
                           }
                         }}
-                        placeholder="Type a reply… (Enter to send, Shift+Enter for new line)"
-                        rows={2}
-                        className="flex-1 resize-none text-sm px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-gray-800 placeholder:text-gray-400"
+                        placeholder="Type a reply…"
+                        rows={1}
+                        className="flex-1 resize-none text-sm px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-gray-800 placeholder:text-gray-400 max-h-24 overflow-y-auto"
                       />
                       <button onClick={handleSendReply}
                         disabled={!replyText.trim() || sending}
@@ -520,10 +576,10 @@ export default function ChatbotSection() {
         className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-4 shadow-lg"
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex bg-gray-100/80 rounded-xl p-1 gap-1">
+          <div className="flex bg-gray-100/80 rounded-xl p-1 gap-1 w-full sm:w-auto overflow-x-auto scrollbar-none">
             {TABS.map(tab => (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
+                className={`flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 whitespace-nowrap w-full sm:w-auto justify-center ${
                   activeTab === tab.id
                     ? 'bg-gradient-to-r from-emerald-500 to-green-600 text-white shadow-md shadow-emerald-500/30'
                     : 'text-gray-600 hover:text-emerald-700 hover:bg-white/60'
@@ -533,7 +589,7 @@ export default function ChatbotSection() {
               </button>
             ))}
           </div>
-          <p className="text-sm text-gray-500">{current.description}</p>
+          <p className="text-sm text-gray-500 hidden sm:block">{current.description}</p>
         </div>
       </motion.div>
 
