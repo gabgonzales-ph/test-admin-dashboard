@@ -22,6 +22,7 @@ const DISCLOSURE_FOLDER_MAP: Record<string, string> = {
   'executive-order':  'executive_orders',
   'bids-awards':      'bids_awards',
   'financial-aid':    'financial_aid',
+  'full-disclosure':  'full_disclosure',
 }
 
 // ─── Core ─────────────────────────────────────────────────────────────────────

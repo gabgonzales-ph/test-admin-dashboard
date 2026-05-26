@@ -8,6 +8,7 @@ export type DisclosureCategory =
   | 'executive-order'
   | 'bids-awards'
   | 'financial-aid'
+  | 'full-disclosure'
 
 export type DisclosureStatus = 'active' | 'repealed'
 

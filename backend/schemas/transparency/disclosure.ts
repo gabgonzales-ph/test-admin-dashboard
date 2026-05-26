@@ -10,6 +10,7 @@ export const DISCLOSURE_CATEGORIES = [
   'executive-order',
   'bids-awards',
   'financial-aid',
+  'full-disclosure',       // ← add this
 ] as const
 
 /**
@@ -21,6 +22,7 @@ export const CATEGORY_FOLDER_MAP: Record<string, string> = {
   'executive-order': 'executive_orders',
   'bids-awards': 'bids_awards',
   'financial-aid': 'financial_aid',
+  'full-disclosure': 'full_disclosure',  // ← add this
 }
 
 /**

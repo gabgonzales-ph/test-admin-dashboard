@@ -6,7 +6,7 @@ import {
   Plus, Edit, Trash2, Eye, X, Save, AlertCircle,
   FileText, Upload, Loader2, ToggleLeft, ToggleRight,
   ExternalLink, Filter, Scale, ScrollText, Briefcase,
-  Gavel, HandCoins,
+  Gavel, HandCoins, BookOpen,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import {
@@ -27,6 +27,7 @@ const CATEGORIES: { id: DisclosureCategory; label: string; icon: React.ElementTy
   { id: 'city-resolution', label: 'Resolutions',       icon: ScrollText },
   { id: 'executive-order', label: 'Executive Orders',  icon: Briefcase  },
   { id: 'bids-awards',     label: 'Bids & Awards',     icon: Gavel      },
+  { id: 'full-disclosure', label: 'Full Disclosure',   icon: BookOpen   },
   // { id: 'financial-aid',   label: 'Financial Aid',     icon: HandCoins  }, *temporarily closed 
 ]
 
