@@ -17,6 +17,7 @@ export const SECTION_KEYS = [
   'categories',
   'activity-logs',
   'user-management',
+  
 ] as const;
 
 export type SectionKey = typeof SECTION_KEYS[number];

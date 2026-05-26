@@ -27,7 +27,7 @@ const CATEGORIES: { id: DisclosureCategory; label: string; icon: React.ElementTy
   { id: 'city-resolution', label: 'Resolutions',       icon: ScrollText },
   { id: 'executive-order', label: 'Executive Orders',  icon: Briefcase  },
   { id: 'bids-awards',     label: 'Bids & Awards',     icon: Gavel      },
-  { id: 'financial-aid',   label: 'Financial Aid',     icon: HandCoins  },
+  // { id: 'financial-aid',   label: 'Financial Aid',     icon: HandCoins  }, *temporarily closed 
 ]
 
 const currentYear = new Date().getFullYear()

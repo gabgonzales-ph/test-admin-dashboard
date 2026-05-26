@@ -1,7 +1,19 @@
-// backend/config/jwt.ts
-import { jwt } from '@elysiajs/jwt'
+import { SignJWT } from 'jose'
+import type { AuthUser } from '@/lib/auth'
 
-export const jwtPlugin = jwt({
-  name: 'jwt',
-  secret: process.env.JWT_SECRET || 'super-secret-jwt-key',
-})
+const secret = new TextEncoder().encode(
+  process.env.JWT_SECRET || 'super-secret-jwt-key'
+)
+
+export async function signToken(user: AuthUser): Promise<string> {
+  return new SignJWT({
+    userId: user.userId,
+    username: user.username,
+    role: user.role,
+    permissions: user.permissions ?? [],
+  })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt()
+    .setExpirationTime('7d')
+    .sign(secret)
+}

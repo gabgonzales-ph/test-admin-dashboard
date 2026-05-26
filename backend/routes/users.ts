@@ -1,4 +1,5 @@
 // backend/routes/users.ts
+import { signToken } from '@/backend/config/jwt'
 
 import { Elysia, t } from 'elysia'
 import { authenticatedSupabase } from '@/backend/config/database'
@@ -18,7 +19,6 @@ import {
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 import * as bcrypt from 'bcryptjs'
-import { jwtPlugin } from '@/backend/config/jwt'
 import { SECTION_KEYS } from '@/backend/schemas/users'
 
 const SECTIONS_T = t.Array(t.String())
@@ -28,14 +28,13 @@ const ROLE_T = t.Union([t.Literal('admin'), t.Literal('staff')])
 
 export const userRoutes = new Elysia()
   .use(errorHandler)
-  .use(jwtPlugin)
 
   // ─── PUBLIC: Login ──────────────────────────────────────────────────────────
   .post(
     
     '/users/login',
     
-    async ({ body, jwt, request }) => {
+async ({ body, request }) => {
 
 
       try {
@@ -86,12 +85,12 @@ export const userRoutes = new Elysia()
           .eq('user_id', user!.user_id)
 
         // Include permissions in JWT payload
-        const token = await jwt.sign({
-          userId: user!.user_id,
-          username: user!.username,
-          role: user!.role || 'authenticated',
-          permissions: user!.permissions ?? [],
-        })
+       const token = await signToken({
+  userId: user.user_id,
+  username: user.username,
+  role: user.role,
+  permissions: user.permissions ?? [],
+})
 
         await auditHelpers.logLogin(
           user!.user_id,

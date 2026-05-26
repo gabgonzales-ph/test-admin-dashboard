@@ -5,6 +5,8 @@ import { motion } from "framer-motion";
 import {
   FileText, Newspaper, Image as ImageIcon, TrendingUp, LucideIcon,
   Users, Activity, Eye, Edit, Trash2, Plus, FolderTree, Upload,
+  MessageCircle,
+  Book,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -62,6 +64,10 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
   const canManageCategories  = hasPermission('categories');
   const canManageDisclosure  = hasPermission('disclosure-portal');
   const canManageUsers       = isAdmin();
+  const canManageChat        = hasPermission('chatbot');
+  const canManagePublisher = hasPermission('publications');
+  const canManageDisclosurePortal = hasPermission('disclosure-portal');
+  const canManageForms       = hasPermission('downloadable-forms');
 
   const [auditLogs,      setAuditLogs]      = useState<AuditLog[]>([]);
   const [currentPage,    setCurrentPage]    = useState(1);
@@ -407,6 +413,37 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
               >
                 <FolderTree className="w-5 h-5" />
                 Manage Categories
+              </button>
+            )}
+
+            {canManageChat && (
+              <button
+                onClick={() => setActiveSection("chatbot")}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
+                <MessageCircle className="w-5 h-5" />
+                Manage Chat
+              </button>
+            )}
+
+
+            {canManageForms && (
+              <button
+                onClick={() => setActiveSection("downloadable-forms")}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
+                <FileText className="w-5 h-5" />
+                Manage Downloadable Forms
+              </button>
+            )}
+
+            {canManagePublisher&& (
+              <button
+                onClick={() => setActiveSection("publications")}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
+                <Book className="w-5 h-5" />
+                Manage Publications
               </button>
             )}
           </div>
