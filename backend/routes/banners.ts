@@ -1,12 +1,8 @@
 // backend/routes/banners.ts
 import { Elysia, t } from 'elysia'
 
-// 1. Get the public client from the new safe location
-import { supabase } from '@/lib/supabase/client' 
-
-// 2. Get the admin/authenticated client from the server-only config
+import { supabase } from '@/lib/supabase/client'
 import { authenticatedSupabase } from '@/backend/config/database'
-
 import { authMiddleware, requirePermission } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
@@ -25,7 +21,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
     const page = parseInt(query.page as string) || 1
     const limit = parseInt(query.limit as string) || 10
 
-    // Get total count of active banners
     const { count, error: countError } = await supabase
       .from('banners')
       .select('*', { count: 'exact', head: true })
@@ -35,7 +30,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throw new Error('Failed to fetch banner count')
     }
 
-    // Get paginated active banners ordered by order_index WITH MEDIA JOIN
     const from = (page - 1) * limit
     const to = page * limit - 1
 
@@ -98,7 +92,7 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Protected routes - Require authentication
   .use(authMiddleware)
-  .use(requirePermission('banners')) // This applies to all routes below
+  .use(requirePermission('banners'))
 
   // Get all banners (including inactive) WITH MEDIA - for admin/publisher
   .get('/manage', async ({ query }) => {
@@ -106,7 +100,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
     const limit = parseInt(query.limit as string) || 100
     const active = query.active as string
 
-    // Build count query
     let countQuery = authenticatedSupabase
       .from('banners')
       .select('*', { count: 'exact', head: true })
@@ -121,7 +114,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throw new Error('Failed to fetch banner count')
     }
 
-    // Build data query WITH MEDIA JOIN
     const from = (page - 1) * limit
     const to = page * limit - 1
 
@@ -160,31 +152,30 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Create new banner
   .post('/', async ({ body, user }) => {
-    // Guard clause for TypeScript
     if (!user) {
       throw new Error('Unauthorized: User not found')
     }
 
     const validated = CreateBannerSchema.parse(body)
 
-    // Verify that image_media_id exists
-    const { data: mediaExists } = await authenticatedSupabase
+    // Verify that image_media_id exists and fetch its file_path
+    const { data: mediaData } = await authenticatedSupabase
       .from('media')
-      .select('media_id')
+      .select('media_id, file_path')
       .eq('media_id', validated.image_media_id)
       .single()
 
-    if (!mediaExists) {
+    if (!mediaData) {
       throwValidationError('Invalid image_media_id: Media not found')
     }
 
-    // Create banner
     const { data, error } = await authenticatedSupabase
       .from('banners')
       .insert({
         title: validated.title,
         description: validated.description,
         image_media_id: validated.image_media_id,
+        file_path: mediaData!.file_path,
         link_url: validated.link_url,
         order_index: validated.order_index,
         active: validated.active,
@@ -207,7 +198,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throw new Error('Failed to create banner')
     }
 
-    // Log audit action
     await auditHelpers.logUserAction(
       user.userId,
       'CREATE',
@@ -234,7 +224,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Update banner
   .patch('/:id', async ({ params, body, user }) => {
-    // Guard clause for TypeScript
     if (!user) {
       throw new Error('Unauthorized: User not found')
     }
@@ -242,7 +231,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
     const bannerId = parseInt(params.id)
     const validated = UpdateBannerSchema.parse(body)
 
-    // Check if banner exists
     const { data: currentBanner, error: fetchError } = await authenticatedSupabase
       .from('banners')
       .select('*')
@@ -253,32 +241,32 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throwNotFoundError('Banner')
     }
 
-    // If image_media_id is being updated, verify it exists
-    if (validated.image_media_id !== undefined) {
-      const { data: mediaExists } = await authenticatedSupabase
-        .from('media')
-        .select('media_id')
-        .eq('media_id', validated.image_media_id)
-        .single()
-
-      if (!mediaExists) {
-        throwValidationError('Invalid image_media_id: Media not found')
-      }
-    }
-
-    // Build update object
     const updateData: Record<string, unknown> = {
       updated_at: new Date().toISOString()
     }
+
     if (validated.title !== undefined) updateData.title = validated.title
     if (validated.description !== undefined) updateData.description = validated.description
-    // FIX: Using undefined check instead of truthy check
-    if (validated.image_media_id !== undefined) updateData.image_media_id = validated.image_media_id
     if (validated.link_url !== undefined) updateData.link_url = validated.link_url
     if (validated.order_index !== undefined) updateData.order_index = validated.order_index
     if (validated.active !== undefined) updateData.active = validated.active
 
-    // Update banner WITH MEDIA JOIN
+    // If image_media_id is being updated, verify it exists and sync file_path
+    if (validated.image_media_id !== undefined) {
+      const { data: mediaData } = await authenticatedSupabase
+        .from('media')
+        .select('media_id, file_path')
+        .eq('media_id', validated.image_media_id)
+        .single()
+
+      if (!mediaData) {
+        throwValidationError('Invalid image_media_id: Media not found')
+      }
+
+      updateData.image_media_id = validated.image_media_id
+      updateData.file_path = mediaData!.file_path
+    }
+
     const { data, error } = await authenticatedSupabase
       .from('banners')
       .update(updateData)
@@ -299,7 +287,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throw new Error('Failed to update banner')
     }
 
-    // Log audit action
     await auditHelpers.logUserAction(
       user.userId,
       'UPDATE',
@@ -328,7 +315,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
 
   // Delete banner
   .delete('/:id', async ({ params, user }) => {
-    // Guard clause for TypeScript
     if (!user) {
       throw new Error('Unauthorized: User not found')
     }
@@ -345,7 +331,6 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throwNotFoundError('Banner')
     }
 
-    // ✅ FIX 1: Delete banner record first
     const { error: deleteBannerError } = await authenticatedSupabase
       .from('banners')
       .delete()
@@ -355,49 +340,46 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
       throw new Error('Failed to delete banner record')
     }
 
-  // ✅ FIX 2: Clean up media only after banner is confirmed deleted
-  // Use '!' to tell TypeScript existingBanner is not null
-  if (existingBanner!.image_media_id) { 
-    const { data: media } = await authenticatedSupabase
-      .from('media')
-      .select('file_path')
-      .eq('media_id', existingBanner!.image_media_id) // Add '!' here too
-      .single()
-
-    if (media?.file_path) {
-      try {
-        const url = new URL(media.file_path)
-        const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
-
-        if (pathToDelete) {
-          await authenticatedSupabase.storage.from('media').remove([pathToDelete])
-        }
-      } catch (e) {
-        console.error('Could not parse URL or delete from storage:', e)
-      }
-
-      await authenticatedSupabase
+    if (existingBanner!.image_media_id) {
+      const { data: media } = await authenticatedSupabase
         .from('media')
-        .delete()
-        .eq('media_id', existingBanner!.image_media_id) // Add '!' here too
-    }
-  }
+        .select('file_path')
+        .eq('media_id', existingBanner!.image_media_id)
+        .single()
 
-  // Log audit action
-  await auditHelpers.logUserAction(
-    user.userId,
-    'DELETE',
-    'banner',
-    bannerId,
-    {
-      deleted_by: user.userId,
-      title: existingBanner!.title // Add '!' here too
-    }
-  )
+      if (media?.file_path) {
+        try {
+          const url = new URL(media.file_path)
+          const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
 
-  return successResponse(null, 'Banner deleted successfully')
-}, {
-  params: t.Object({
-    id: t.String()
+          if (pathToDelete) {
+            await authenticatedSupabase.storage.from('media').remove([pathToDelete])
+          }
+        } catch (e) {
+          console.error('Could not parse URL or delete from storage:', e)
+        }
+
+        await authenticatedSupabase
+          .from('media')
+          .delete()
+          .eq('media_id', existingBanner!.image_media_id)
+      }
+    }
+
+    await auditHelpers.logUserAction(
+      user.userId,
+      'DELETE',
+      'banner',
+      bannerId,
+      {
+        deleted_by: user.userId,
+        title: existingBanner!.title
+      }
+    )
+
+    return successResponse(null, 'Banner deleted successfully')
+  }, {
+    params: t.Object({
+      id: t.String()
+    })
   })
-})

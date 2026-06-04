@@ -1,3 +1,5 @@
+//hooks/useBannersApi.ts
+
 import { useCallback } from 'react';
 import useApi from './useApi';
 import { apiRequest } from './apiRequest';
