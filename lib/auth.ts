@@ -9,7 +9,7 @@ export interface AuthUser {
   permissions: string[]
 }
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET || 'super-secret-jwt-key')
+const secret = new TextEncoder().encode(process.env.JWT_SECRET)
 
 export async function verifyToken(token?: string): Promise<AuthUser | null> {
   if (!token) return null

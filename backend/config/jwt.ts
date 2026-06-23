@@ -2,7 +2,7 @@ import { SignJWT } from 'jose'
 import type { AuthUser } from '@/lib/auth'
 
 const secret = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'super-secret-jwt-key'
+  process.env.JWT_SECRET
 )
 
 export async function signToken(user: AuthUser): Promise<string> {
