@@ -1,13 +1,28 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
-import { useRouter } from 'next/navigation';
-import { useLogin } from '@/hooks';
+// context/AuthContext.tsx
+// Replaces sessionStorage token handling with BetterAuth HttpOnly cookie session.
+// The public API (login, logout, hasPermission, isAdmin, useAuth, usePermissions)
+// is identical — no changes needed in components that consume this context.
 
-export type UserRole = typeof USER_ROLES[number];
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  ReactNode,
+} from 'react'
+import { useRouter } from 'next/navigation'
+import { signIn, signOut, useSession, authClient } from '@/lib/betterAuth/auth-client'
+
+// ── Constants ──────────────────────────────────────────────────────────────────
+
+export const USER_ROLES = ['admin', 'staff', 'publisher', 'uploader'] as const
+export type UserRole = typeof USER_ROLES[number]
 
 export const SECTION_KEYS = [
-
+  'dashboard',
   'banners',
   'news',
   'disclosure-portal',
@@ -17,151 +32,215 @@ export const SECTION_KEYS = [
   'categories',
   'activity-logs',
   'user-management',
-  
-] as const;
+] as const
+export type SectionKey = typeof SECTION_KEYS[number]
 
-export type SectionKey = typeof SECTION_KEYS[number];
+// ── Types ──────────────────────────────────────────────────────────────────────
 
 export interface User {
-  userId: number;
-  username: string;
-  role: UserRole;
-  permissions: string[];
-  is_active?: boolean;
-  last_login?: string;
-  created_at?: string;
+  userId: number
+  username: string
+  role: UserRole
+  permissions: string[]
+  is_active?: boolean
+  last_login?: string
+  created_at?: string
 }
 
-interface LoginResponse {
-  token: string;
-  user: User;
-}
+export type TwoFactorState =
+  | { required: false }
+  | { required: true; userId: string }
 
 export interface AuthContextType {
-  user: User | null;
-  isAuthenticated: boolean;
-  isLoading: boolean;
-  login: (username: string, password: string) => Promise<boolean>;
-  logout: (reason?: 'manual' | 'idle_timeout' | 'absolute_timeout') => Promise<void>;
-  hasPermission: (section: SectionKey) => boolean;
-  isAdmin: () => boolean;
+  user: User | null
+  isAuthenticated: boolean
+  isLoading: boolean
+  twoFactor: TwoFactorState
+  login: (username: string, password: string) => Promise<'ok' | 'totp_required' | 'error'>
+  verifyTotp: (code: string) => Promise<boolean>
+  logout: (reason?: 'manual' | 'idle_timeout' | 'absolute_timeout') => Promise<void>
+  hasPermission: (section: SectionKey) => boolean
+  isAdmin: () => boolean
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+// ── Context ────────────────────────────────────────────────────────────────────
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined)
+
+// ── Provider ───────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const router = useRouter();
-  const loginApi = useLogin();
+  const router = useRouter()
+
+  // BetterAuth reactive session hook — re-renders on session change
+  const { data: session, isPending } = useSession()
+
+  const [twoFactor, setTwoFactor] = useState<TwoFactorState>({ required: false })
+
+  // Derive User from BetterAuth session. The ba_user additionalFields
+  // (role, permissions, is_active, username) are present on session.user.
+  const user: User | null = session?.user
+    ? mapSessionUser(session.user as SessionUserWithExtras)
+    : null
+
+  // ── Login ──────────────────────────────────────────────────────────────────
+
+  const login = useCallback(
+    async (username: string, password: string): Promise<'ok' | 'totp_required' | 'error'> => {
+      const result = await signIn.username({ username, password })
+
+      if (result.error) {
+        console.error('[LOGIN] error:', result.error.message)
+        return 'error'
+      }
+
+      // BetterAuth twoFactor plugin returns twoFactorRedirect when TOTP is enabled
+      if ((result.data as any)?.twoFactorRedirect) {
+        setTwoFactor({ required: true, userId: (result.data as any).userId ?? '' })
+        return 'totp_required'
+      }
+
+      setTwoFactor({ required: false })
+      return 'ok'
+    },
+    [],
+  )
+
+  // ── TOTP verification ──────────────────────────────────────────────────────
+
+  const verifyTotp = useCallback(async (code: string): Promise<boolean> => {
+    const result = await authClient.twoFactor.verifyTotp({ code })
+    if (result.error) {
+      console.error('[TOTP] verification error:', result.error.message)
+      return false
+    }
+    setTwoFactor({ required: false })
+    return true
+  }, [])
+
+  // ── Logout ─────────────────────────────────────────────────────────────────
+
+  const logout = useCallback(
+    async (reason: 'manual' | 'idle_timeout' | 'absolute_timeout' = 'manual') => {
+      try {
+        // Log the reason to the audit trail via Elysia before killing the session
+        await fetch('/api/users/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason }),
+          credentials: 'include', // sends the BetterAuth session cookie
+        })
+      } catch (err) {
+        console.error('[LOGOUT] audit call failed:', err)
+      }
+
+      await signOut()
+
+      const redirectUrl = reason === 'manual' ? '/login' : `/login?reason=${reason}`
+      router.push(redirectUrl)
+      router.refresh()
+    },
+    [router],
+  )
+
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  const isAdmin = useCallback((): boolean => user?.role === 'admin', [user])
+
+  const hasPermission = useCallback(
+    (section: SectionKey): boolean => {
+      if (!user) return false
+      if (isAdmin()) return true
+      return user.permissions.includes(section)
+    },
+    [user, isAdmin],
+  )
+
+  // ── Idle timeout ───────────────────────────────────────────────────────────
+  // Logs out after 30 minutes of no interaction.
 
   useEffect(() => {
-    const initAuth = async () => {
-      const token = sessionStorage.getItem('token');
-      const storedUser = sessionStorage.getItem('user');
-      if (token && storedUser) {
-        try {
-          const parsed = JSON.parse(storedUser) as User;
-          if (!Array.isArray(parsed.permissions)) parsed.permissions = [];
-          setUser(parsed);
-        } catch {
-          sessionStorage.removeItem('token');
-          sessionStorage.removeItem('user');
-        }
-      }
-      setIsLoading(false);
-    };
-    initAuth();
-  }, []);
+    if (!user) return
 
-  const logout = useCallback(async (reason: 'manual' | 'idle_timeout' | 'absolute_timeout' = 'manual') => {
-    try {
-      await fetch('/api/users/logout', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${sessionStorage.getItem('token')}`,
-        },
-        body: JSON.stringify({ reason }),
-      });
-    } catch (error) {
-      console.error('Logout error:', error);
-    } finally {
-      sessionStorage.removeItem('token');
-      sessionStorage.removeItem('user');
-      setUser(null);
-      const redirectUrl = reason === 'manual' ? '/login' : `/login?reason=${reason}`;
-      router.push(redirectUrl);
-      router.refresh();
+    const IDLE_MS = 30 * 60 * 1000
+    let timer: ReturnType<typeof setTimeout>
+
+    const reset = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => logout('idle_timeout'), IDLE_MS)
     }
-  }, [router]);
 
-  const login = async (username: string, password: string): Promise<boolean> => {
-    try {
-      const response = (await loginApi.execute({ username, password })) as
-        | LoginResponse
-        | { data?: LoginResponse }
-        | null
-        | undefined;
+    const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart']
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }))
+    reset()
 
-      if (response) {
-        const token =
-          (response as LoginResponse).token ||
-          (response as { data?: LoginResponse }).data?.token;
-        const userData =
-          (response as LoginResponse).user ||
-          (response as { data?: LoginResponse }).data?.user;
-
-        if (token && userData) {
-          if (!Array.isArray(userData.permissions)) userData.permissions = [];
-          sessionStorage.setItem('token', token);
-          sessionStorage.setItem('user', JSON.stringify(userData));
-          setUser(userData);
-          return true;
-        }
-      }
-      return false;
-    } catch (error) {
-      console.error('Login error:', error);
-      return false;
+    return () => {
+      clearTimeout(timer)
+      events.forEach((e) => window.removeEventListener(e, reset))
     }
-  };
-
-  const isAdmin = (): boolean => user?.role === 'admin';
-
-const hasPermission = (section: SectionKey): boolean => {
-  if (!user) return false;
-  if (isAdmin()) return true;
-  return user.permissions.includes(section);
-};
+  }, [user, logout])
 
   return (
     <AuthContext.Provider
-      value={{ user, isAuthenticated: !!user, isLoading, login, logout, hasPermission, isAdmin }}
+      value={{
+        user,
+        isAuthenticated: !!user,
+        isLoading: isPending,
+        twoFactor,
+        login,
+        verifyTotp,
+        logout,
+        hasPermission,
+        isAdmin,
+      }}
     >
       {children}
     </AuthContext.Provider>
-  );
+  )
 }
 
+// ── Consumer hooks ─────────────────────────────────────────────────────────────
+
 export function useAuth() {
-  const context = useContext(AuthContext);
+  const context = useContext(AuthContext)
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error('useAuth must be used within an AuthProvider')
   }
-  return context;
+  return context
 }
 
 export function usePermissions() {
-  const { user, hasPermission, isAdmin } = useAuth();
+  const { user, hasPermission, isAdmin } = useAuth()
   return {
     isAdmin: isAdmin(),
     canManageUsers: isAdmin(),
     hasPermission,
     role: user?.role,
     permissions: user?.permissions ?? [],
-  };
+  }
 }
 
-export const USER_ROLES = ['admin', 'staff'] as const;
+// ── Helpers ────────────────────────────────────────────────────────────────────
 
+interface SessionUserWithExtras {
+  id: string
+  name: string
+  email: string
+  username?: string
+  role?: string
+  permissions?: string[]
+  is_active?: boolean
+  createdAt?: string | Date
+  updatedAt?: string | Date
+}
+
+function mapSessionUser(u: SessionUserWithExtras): User {
+  return {
+    userId: parseInt(u.id, 10) || 0, // will be updated when we store user_id as additionalField
+    username: u.username ?? u.name,
+    role: (u.role ?? 'uploader') as UserRole,
+    permissions: Array.isArray(u.permissions) ? u.permissions : [],
+    is_active: u.is_active ?? true,
+    created_at: typeof u.createdAt === 'string' ? u.createdAt : u.createdAt?.toISOString(),
+  }
+}

@@ -1,3 +1,5 @@
+//hooks/useApi.ts
+
 import { useState, useCallback } from 'react';
 import { ApiResponse, ApiError, UseApiState, UseApiReturn } from './types';
 

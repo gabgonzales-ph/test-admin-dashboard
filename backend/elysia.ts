@@ -117,25 +117,6 @@ export const app = new Elysia()
       }))
     }
 
-    // NOTE: /test-audit exposes a raw insert with a hardcoded user_id:1.
-    // Remove this endpoint before deploying to production.
-    api.get('/test-audit', async () => {
-      const { data, error, status } = await authenticatedSupabase
-        .from('audit_log')
-        .insert({
-          user_id:     1,
-          action:      'TEST',
-          entity_type: 'test',
-          entity_id:   null,
-          changes:     { test: true },
-          created_at:  new Date().toISOString()
-        })
-        .select()
-
-      console.log('[TEST] Insert result:', { data, error, status })
-      return { data, error, status }
-    })
-
     return api
       .use(auditMiddleware)
       .get('/', () => ({

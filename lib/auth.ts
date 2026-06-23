@@ -1,36 +1,111 @@
-//admin-spc-website-main\lib\auth.ts
+// lib/auth.ts
+import { betterAuth } from 'better-auth'
+import { kyselyAdapter } from '@better-auth/kysely-adapter'
+import { username } from 'better-auth/plugins'
+import { twoFactor } from 'better-auth/plugins/two-factor'
+import { Kysely, PostgresDialect } from 'kysely'
+import { Pool } from 'pg'
+import bcrypt from 'bcryptjs'
 
-import { jwtVerify } from 'jose'
+const db = new Kysely<any>({
+  dialect: new PostgresDialect({
+    pool: new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+    }),
+  }),
+})
+
+export const auth = betterAuth({
+  database: kyselyAdapter(db, { type: 'postgres' }),
+
+  user: {
+    modelName: 'ba_user',
+    additionalFields: {
+      username:    { type: 'string',   required: true,  unique: true },
+      role:        { type: 'string',   required: true,  defaultValue: 'uploader' },
+      permissions: { type: 'string[]', required: true,  defaultValue: [] },
+      is_active:   { type: 'boolean',  required: true,  defaultValue: true },
+    },
+  },
+
+  session: {
+    modelName: 'ba_session',
+    expiresIn: 60 * 60 * 8,
+    updateAge: 60 * 60,
+    cookieCache: { enabled: true, maxAge: 60 * 5 },
+  },
+
+  account: {
+    modelName: 'ba_account',
+  },
+
+  verification: {
+    modelName: 'ba_verification',
+  },
+
+  emailAndPassword: { enabled: false },
+
+  advanced: {
+    cookiePrefix: 'spc',
+    defaultCookieAttributes: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+    },
+  },
+
+  rateLimit: {
+    enabled: true,
+    window: 60,
+    max: 10,
+    customRules: {
+      '/sign-in/username': { window: 60 * 15, max: 5 },
+    },
+  },
+
+  plugins: [
+    username({
+      minUsernameLength: 3,
+      maxUsernameLength: 100,
+    }),
+    twoFactor({
+      issuer: 'SPC CMS',
+      totpOptions: { period: 30, digits: 6 },
+      skipVerificationForTrustedDevices: false,
+    }),
+  ],
+
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          const pool = new Pool({
+            connectionString: process.env.DATABASE_URL,
+            ssl: { rejectUnauthorized: false },
+          })
+          try {
+            await pool.query(
+              'UPDATE public.user_accounts SET last_login = now() WHERE ba_user_id = $1',
+              [session.userId],
+            )
+          } finally {
+            await pool.end()
+          }
+          return { data: session }
+        },
+      },
+    },
+  },
+})
+
+export type Session = typeof auth.$Infer.Session
+export type User    = typeof auth.$Infer.Session.user
 
 export interface AuthUser {
   userId: number
   username: string
   role: string
   permissions: string[]
-}
-
-const secret = new TextEncoder().encode(process.env.JWT_SECRET)
-
-export async function verifyToken(token?: string): Promise<AuthUser | null> {
-  if (!token) return null
-
-  try {
-    const { payload } = await jwtVerify(token, secret)
-
-    const user = payload as unknown as AuthUser
-
-    if (!user.userId || !user.username || !user.role) {
-      throw new Error('Invalid token payload')
-    }
-
-    // Ensure permissions is always an array
-    if (!Array.isArray(user.permissions)) {
-      user.permissions = []
-    }
-
-    return user
-  } catch (err) {
-    console.error('JWT verification failed', err)
-    return null
-  }
 }
