@@ -10,7 +10,7 @@ export const authClient = createAuthClient({
   plugins: [
     usernameClient(),
     twoFactorClient({
-      twoFactorPage: '/login?step=totp',
+      
     }),
   ],
 })

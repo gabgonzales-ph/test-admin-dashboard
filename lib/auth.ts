@@ -19,16 +19,16 @@ const db = new Kysely<any>({
 export const auth = betterAuth({
   database: kyselyAdapter(db, { type: 'postgres' }),
 
-  user: {
-    modelName: 'ba_user',
-    additionalFields: {
-      username:    { type: 'string',   required: true,  unique: true },
-      role:        { type: 'string',   required: true,  defaultValue: 'uploader' },
-      permissions: { type: 'string[]', required: true,  defaultValue: [] },
-      is_active:   { type: 'boolean',  required: true,  defaultValue: true },
-    },
+user: {
+  modelName: 'ba_user',
+  additionalFields: {
+    username:         { type: 'string',  required: true,  unique: true },
+    role:             { type: 'string',  required: true,  defaultValue: 'uploader' },
+    permissions:      { type: 'string[]', required: true, defaultValue: [] },
+    is_active:        { type: 'boolean', required: true,  defaultValue: true },
+    twoFactorEnabled: { type: 'boolean', required: false, defaultValue: false },
   },
-
+},
   session: {
     modelName: 'ba_session',
     expiresIn: 60 * 60 * 8,
@@ -70,11 +70,23 @@ export const auth = betterAuth({
       minUsernameLength: 3,
       maxUsernameLength: 100,
     }),
-    twoFactor({
-      issuer: 'SPC CMS',
-      totpOptions: { period: 30, digits: 6 },
-      skipVerificationForTrustedDevices: false,
-    }),
+twoFactor({
+  issuer: 'SPC CMS',
+  totpOptions: { period: 30, digits: 6 },
+  skipVerificationForTrustedDevices: false,
+  schema: {
+    twoFactor: {
+      modelName: 'ba_totp',
+      fields: {
+        userId:           'userId',
+        secret:           'secret',
+        backupCodes:      'backupCodes',
+        enabled:          'enabled',
+        verified:         'verified',
+      },
+    },
+  },
+}),
   ],
 
   databaseHooks: {

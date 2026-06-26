@@ -45,6 +45,7 @@ export interface User {
   is_active?: boolean
   last_login?: string
   created_at?: string
+  twoFactorEnabled?: boolean  // add this
 }
 
 export type TwoFactorState =
@@ -230,17 +231,19 @@ interface SessionUserWithExtras {
   role?: string
   permissions?: string[]
   is_active?: boolean
+  twoFactorEnabled?: boolean  // add this
   createdAt?: string | Date
   updatedAt?: string | Date
 }
 
 function mapSessionUser(u: SessionUserWithExtras): User {
   return {
-    userId: parseInt(u.id, 10) || 0, // will be updated when we store user_id as additionalField
+    userId: parseInt(u.id, 10) || 0,
     username: u.username ?? u.name,
     role: (u.role ?? 'uploader') as UserRole,
     permissions: Array.isArray(u.permissions) ? u.permissions : [],
     is_active: u.is_active ?? true,
+    twoFactorEnabled: u.twoFactorEnabled ?? false,  // add this
     created_at: typeof u.createdAt === 'string' ? u.createdAt : u.createdAt?.toISOString(),
   }
 }

@@ -25,6 +25,7 @@ export default function App() {
   const router = useRouter();
   const [activeSection, setActiveSection] = useState<string>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -128,9 +129,10 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
           <div className="sticky top-0 z-30 bg-gradient-to-br from-gray-50 via-white to-emerald-50">
             <div className="p-4">
               <Navbar
-                setSidebarOpen={setSidebarOpen}
-                userName={user?.username}
-                userRole={user?.role}
+                  setSidebarOpen={setSidebarOpen}
+  userName={user?.username}
+  userRole={user?.role}
+isTwoFactorEnabled={user?.twoFactorEnabled ?? false}
               />
             </div>
           </div>
