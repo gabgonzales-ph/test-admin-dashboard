@@ -168,7 +168,7 @@ export default function UsersSection() {
   const { data: usersData, loading: usersLoading, error: usersError, pagination: usersPagination, execute: executeGetUsers } = useGetUsers();
  
  useEffect(() => {
-  console.log('[USERS] usersData:', usersData, 'type:', typeof usersData, 'isArray:', Array.isArray(usersData))
+  
 }, [usersData])
  
   const createUserApi = useCreateUser();
@@ -184,7 +184,7 @@ export default function UsersSection() {
   }, [executeGetUsers, searchTerm, selectedStatus, currentPage]);
 
   useEffect(() => {
-    console.log('[RENDER] users array:', users, 'canManageUsers:', canManageUsers)
+
 
     if (canManageUsers) loadUsers();
   }, [canManageUsers, loadUsers]);

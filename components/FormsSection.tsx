@@ -21,7 +21,7 @@ import {
   FormCategory,
   FormStatus,
 } from '@/hooks/useFormsApi'
-import { uploadFormDocument } from '@/lib/supabase-upload-forms'
+import { apiUpload } from '@/hooks/apiRequest'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -29,7 +29,7 @@ const CATEGORIES: { id: FormCategory; label: string; icon: React.ElementType }[]
   { id: 'business-permits-licensing',  label: 'Business Permits & Licensing', icon: ClipboardList  },
   { id: 'city-planning-development',   label: 'City Planning & Development',  icon: Building2      },
   { id: 'building-official',           label: 'Building Official',            icon: HardHat        },
-  { id: 'civil-society-organizations', label: 'Civil Society Organizations',  icon: Users          },
+  // { id: 'civil-society-organizations', label: 'Civil Society Organizations',  icon: Users          },
   { id: 'senior-citizens-affairs',     label: 'Senior Citizens Affairs',      icon: HeartHandshake },
 ]
 
@@ -169,15 +169,23 @@ export default function FormsSection() {
 
     setUploadProgress('Uploading...')
     try {
-      const result = await uploadFormDocument(file, formData.category)
-      if (result.success && result.path) {
-        setFormData(prev => ({ ...prev, file_url: result.path! }))
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('category', formData.category)
+
+      const response = await apiUpload<{ path: string; fileName: string }>(
+        '/upload/forms',
+        fd
+      )
+
+      if (response.data?.path) {
+        setFormData(prev => ({ ...prev, file_url: response.data.path }))
         setDocumentFileName(file.name)
       } else {
-        throw new Error(result.error || 'Upload failed')
+        throw new Error('Upload failed')
       }
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Upload error')
+    } catch (err: any) {
+      alert(err?.error?.message || err?.message || 'Upload error')
     } finally {
       setUploadProgress('')
       if (fileInputRef.current) fileInputRef.current.value = ''

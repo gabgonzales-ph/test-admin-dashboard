@@ -30,7 +30,7 @@ import {
   useGetCategories,
   useCreateMedia,
 } from "@/hooks";
-import { uploadArticleImage } from "@/lib/supabase-upload";
+import { apiUpload } from "@/hooks/apiRequest";
 import MarkdownEditor from "@/components/MarkdownEditor";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -196,16 +196,23 @@ export default function NewsSection() {
     if (!file) return;
     setUploadProgress('Uploading...');
     try {
-      const result = await uploadArticleImage(file);
-      if (result.success && result.url) {
-        setFormData(prev => ({ ...prev, image_path: result.url! }));
-        setImagePreview(result.url!);
+      const fd = new FormData();
+      fd.append('file', file);
+
+      const response = await apiUpload<{ path: string; url: string; fileName: string }>(
+        '/upload/articles',
+        fd
+      );
+
+      if (response.data?.url) {
+        setFormData(prev => ({ ...prev, image_path: response.data.url }));
+        setImagePreview(response.data.url);
       } else {
-        throw new Error(result.error || 'Failed to upload image');
+        throw new Error('Failed to upload image');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Image upload failed:', error);
-      alert(error instanceof Error ? error.message : 'An unknown error occurred during upload.');
+      alert(error?.error?.message || error?.message || 'An unknown error occurred during upload.');
     } finally {
       setUploadProgress('');
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -218,9 +225,14 @@ export default function NewsSection() {
   };
 
   const handleMarkdownImageUpload = async (file: File): Promise<string> => {
-    const result = await uploadArticleImage(file);
-    if (result.success && result.url) return result.url;
-    throw new Error(result.error || 'Failed to upload image');
+    const fd = new FormData();
+    fd.append('file', file);
+    const response = await apiUpload<{ path: string; url: string; fileName: string }>(
+      '/upload/articles',
+      fd
+    );
+    if (response.data?.url) return response.data.url;
+    throw new Error('Failed to upload image');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

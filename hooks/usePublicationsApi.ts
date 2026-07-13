@@ -1,6 +1,15 @@
 import { useCallback } from 'react'
 import useApi from './useApi'
-import { apiRequest } from './apiRequest'
+import { apiRequest, apiUpload } from './apiRequest'
+
+export function useUploadPublicationFile() {
+  const apiFunction = useCallback(async (file: File) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return apiUpload<{ path: string; fileName: string }>('/upload/publications', formData)
+  }, [])
+  return useApi(apiFunction)
+}
 
 export function useGetPublications() {
   const apiFunction = useCallback(async (params?: {

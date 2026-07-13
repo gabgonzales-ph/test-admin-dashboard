@@ -3,8 +3,7 @@ import useApi from './useApi'
 import { apiRequest } from './apiRequest'
 
 export type DisclosureCategory =
-  | 'city-ordinance'
-  | 'city-resolution'
+  | 'city-ordinance-&-resolution'
   | 'executive-order'
   | 'bids-awards'
   | 'financial-aid'

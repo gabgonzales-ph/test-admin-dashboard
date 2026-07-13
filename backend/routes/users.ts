@@ -18,7 +18,7 @@ import {
 } from '@/backend/middleware/error'
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
-import * as bcrypt from 'bcryptjs'
+import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import { SECTION_KEYS } from '@/backend/schemas/users'
 
 const SECTIONS_T = t.Array(t.String())
@@ -77,10 +77,10 @@ export const userRoutes = new Elysia()
 
       if (fetchError || !currentUser) throwNotFoundError('User')
 
-      const isValid = await bcrypt.compare(currentPassword, currentUser!.password_hash)
+      const isValid = await verifyPassword({ password: currentPassword, hash: currentUser!.password_hash })
       if (!isValid) throwValidationError('Current password is incorrect')
 
-      const newHash = await bcrypt.hash(newPassword, 10)
+      const newHash = await hashPassword(newPassword)
 
       // 2. Update user_accounts
       const { error: updateError } = await authenticatedSupabase
@@ -94,9 +94,9 @@ export const userRoutes = new Elysia()
       if (currentUser!.ba_user_id) {
         const { error: baError } = await authenticatedSupabase
           .from('ba_account')
-          .update({ password: newHash, updated_at: new Date().toISOString() })
-          .eq('user_id', currentUser!.ba_user_id)
-          .eq('provider_id', 'credential')
+          .update({ password: newHash })
+          .eq('userId', currentUser!.ba_user_id)
+          .eq('providerId', 'credential')
 
         if (baError) {
           console.error('[PASSWORD] Failed to sync to ba_account:', baError)
@@ -154,7 +154,7 @@ export const userRoutes = new Elysia()
     const { data, error } = await dataQuery
     if (error) throw new AppError('Failed to fetch users', 'INTERNAL_ERROR', 500)
 
-    return formatPaginationResponse({ data: data ?? [], count: count ?? 0, page, limit })
+    return formatPaginationResponse({ data: data ?? [], total: count ?? 0, page, limit })
   })
 
   // ─── Get user by ID ──────────────────────────────────────────────────────────
@@ -191,7 +191,7 @@ export const userRoutes = new Elysia()
 
       if (existing && existing.length > 0) throwValidationError('Username already exists')
 
-      const passwordHash = await bcrypt.hash(password, 10)
+      const passwordHash = await hashPassword(password)
       const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions ?? [])]
 
       // 1. Insert into user_accounts
@@ -212,6 +212,8 @@ export const userRoutes = new Elysia()
       if (error || !data) throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
 
       // 2. Provision ba_user
+      // ba_user columns are camelCase: emailVerified, isActive, createdAt, updatedAt.
+      // createdAt/updatedAt have DB defaults + an update trigger, so they're omitted here.
       const baUserId = crypto.randomUUID()
       const { error: baUserError } = await authenticatedSupabase
         .from('ba_user')
@@ -219,13 +221,11 @@ export const userRoutes = new Elysia()
           id: baUserId,
           name: username,
           email: `${username}@sanpablocity.gov.ph`,
-          email_verified: true,
+          emailVerified: true,
           username,
           role,
           permissions: finalPermissions,
-          is_active: true,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
+          isActive: true,
         })
 
       if (baUserError) {
@@ -234,16 +234,16 @@ export const userRoutes = new Elysia()
       }
 
       // 3. Provision ba_account (credential provider)
+      // ba_account columns are camelCase: accountId, providerId, userId.
+      // createdAt/updatedAt have DB defaults + an update trigger, so they're omitted here.
       const { error: baAccountError } = await authenticatedSupabase
         .from('ba_account')
         .insert({
           id: crypto.randomUUID(),
-          account_id: baUserId,
-          provider_id: 'credential',
-          user_id: baUserId,
+          accountId: baUserId,
+          providerId: 'credential',
+          userId: baUserId,
           password: passwordHash,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
         })
 
       if (baAccountError) {
@@ -321,18 +321,21 @@ export const userRoutes = new Elysia()
 
       if (error || !data) throw new AppError('Failed to update user', 'INTERNAL_ERROR', 500)
 
-      // Sync changes to ba_user so active sessions reflect updated role/permissions
+      // Sync changes to ba_user so active sessions reflect updated role/permissions.
+      // ba_user columns are camelCase; updatedAt is handled by a DB trigger.
       if (currentUser!.ba_user_id) {
-        const baUpdate: Record<string, unknown> = { updated_at: new Date().toISOString() }
+        const baUpdate: Record<string, unknown> = {}
         if (username !== undefined)     baUpdate.username    = username
         if (role !== undefined)         baUpdate.role        = role
         if (updateData.permissions)     baUpdate.permissions = updateData.permissions
-        if (is_active !== undefined)    baUpdate.is_active   = is_active
+        if (is_active !== undefined)    baUpdate.isActive    = is_active
 
-        await authenticatedSupabase
-          .from('ba_user')
-          .update(baUpdate)
-          .eq('id', currentUser!.ba_user_id)
+        if (Object.keys(baUpdate).length > 0) {
+          await authenticatedSupabase
+            .from('ba_user')
+            .update(baUpdate)
+            .eq('id', currentUser!.ba_user_id)
+        }
       }
 
       if (role && role !== currentUser!.role) {
@@ -389,11 +392,12 @@ export const userRoutes = new Elysia()
 
       if (error) throw new AppError('Failed to delete user', 'INTERNAL_ERROR', 500)
 
-      // Mirror to ba_user so active session check blocks them immediately
+      // Mirror to ba_user so active session check blocks them immediately.
+      // ba_user columns are camelCase; updatedAt is handled by a DB trigger.
       if (existing!.ba_user_id) {
         await authenticatedSupabase
           .from('ba_user')
-          .update({ is_active: false, updated_at: new Date().toISOString() })
+          .update({ isActive: false })
           .eq('id', existing!.ba_user_id)
 
         // Purge all active sessions for this user
@@ -428,7 +432,7 @@ export const userRoutes = new Elysia()
 
       if (fetchError || !existing) throwNotFoundError('User')
 
-      const newHash = await bcrypt.hash(body.newPassword, 10)
+      const newHash = await hashPassword(body.newPassword)
 
       // Update user_accounts
       const { error } = await authenticatedSupabase
@@ -442,9 +446,9 @@ export const userRoutes = new Elysia()
       if (existing!.ba_user_id) {
         await authenticatedSupabase
           .from('ba_account')
-          .update({ password: newHash, updated_at: new Date().toISOString() })
-          .eq('user_id', existing!.ba_user_id)
-          .eq('provider_id', 'credential')
+          .update({ password: newHash })
+          .eq('userId', existing!.ba_user_id)
+          .eq('providerId', 'credential')
       }
 
       await auditHelpers.logUserAction(user.userId, 'PASSWORD_RESET', 'user_account', userId, {

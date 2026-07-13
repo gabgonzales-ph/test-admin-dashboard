@@ -18,13 +18,12 @@ import {
   DisclosureCategory,
   DisclosureStatus,
 } from '@/hooks/useDisclosureApi'
-import { uploadDisclosureDocument } from '@/lib/supabase-upload'
+import { apiUpload } from '@/hooks/apiRequest'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const CATEGORIES: { id: DisclosureCategory; label: string; icon: React.ElementType }[] = [
-  { id: 'city-ordinance',  label: 'City Ordinances',  icon: Scale      },
-  { id: 'city-resolution', label: 'Resolutions',       icon: ScrollText },
+  { id: 'city-ordinance-&-resolution',  label: 'City Ordinances & Resolutions',  icon: Scale      },
   { id: 'executive-order', label: 'Executive Orders',  icon: Briefcase  },
   { id: 'bids-awards',     label: 'Bids & Awards',     icon: Gavel      },
   { id: 'full-disclosure', label: 'Full Disclosure',   icon: BookOpen   },
@@ -62,7 +61,7 @@ export default function DisclosurePortalSection() {
   const { user, hasPermission, isAdmin } = useAuth()
 
   // ── Filters
-  const [activeCategory, setActiveCategory] = useState<DisclosureCategory>('city-ordinance')
+  const [activeCategory, setActiveCategory] = useState<DisclosureCategory>('city-ordinance-&-resolution')
   const [filterStatus,   setFilterStatus]   = useState<'all' | DisclosureStatus>('all')
   const [filterYear,     setFilterYear]     = useState('')
   const [search,         setSearch]         = useState('')
@@ -72,7 +71,7 @@ export default function DisclosurePortalSection() {
   const [modalMode,      setModalMode]     = useState<'create' | 'edit' | 'view'>('create')
   const [selected,       setSelected]      = useState<DisclosureDocument | null>(null)
   const [formData,       setFormData]      = useState<FormData>({
-    category:      'city-ordinance',
+    category:      'city-ordinance-&-resolution',
     title:         '',
     date_passed:   '',
     document_path: '',
@@ -164,17 +163,23 @@ export default function DisclosurePortalSection() {
     
     setUploadProgress('Uploading...')
     try {
-      // FIX: Passing the current form category so it uploads to the correct folder in the 'disclosure' bucket
-      const result = await uploadDisclosureDocument(file, formData.category)
-      
-      if (result.success && result.path) {
-        setFormData(prev => ({ ...prev, document_path: result.path! }))
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('category', formData.category)
+
+      const response = await apiUpload<{ path: string; fileName: string }>(
+        '/upload/disclosure',
+        fd
+      )
+
+      if (response.data?.path) {
+        setFormData(prev => ({ ...prev, document_path: response.data.path }))
         setDocumentFileName(file.name)
       } else {
-        throw new Error(result.error || 'Upload failed')
+        throw new Error('Upload failed')
       }
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Upload error')
+    } catch (err: any) {
+      alert(err?.error?.message || err?.message || 'Upload error')
     } finally {
       setUploadProgress('')
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -253,7 +258,7 @@ const canEdit = (doc: DisclosureDocument) =>
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-bold text-gray-800 mb-2">Disclosure Portal</h2>
+            <h2 className="text-3xl font-bold text-gray-800 mb-2">Transparency</h2>
             <p className="text-gray-600">
               {isAdmin()
                 ? 'Manage all disclosure documents across categories'

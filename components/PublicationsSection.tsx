@@ -8,12 +8,12 @@ import {
 } from "lucide-react";
 
 import { getUserCapabilities } from "@/components/RoleBasedAccess";
-import { uploadVacancyDocument } from "@/lib/supabase-upload";
 import {
   useGetPublications,
   useCreatePublication,
   useUpdatePublication,
   useDeletePublication,
+  useUploadPublicationFile,
 } from "@/hooks";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -70,10 +70,11 @@ export default function PublicationsSection() {  // no prop needed
 
   const capabilities = getUserCapabilities();
 
-  const getPublicationsApi   = useGetPublications();
-  const createPublicationApi = useCreatePublication();
-  const updatePublicationApi = useUpdatePublication();
-  const deletePublicationApi = useDeletePublication();
+  const getPublicationsApi    = useGetPublications();
+  const createPublicationApi  = useCreatePublication();
+  const updatePublicationApi  = useUpdatePublication();
+  const deletePublicationApi  = useDeletePublication();
+  const uploadPublicationFile = useUploadPublicationFile();
 
   const { execute: executeGetPublications } = getPublicationsApi;
 
@@ -129,6 +130,8 @@ export default function PublicationsSection() {  // no prop needed
   };
 
   // ── PDF upload ─────────────────────────────────────────────────────────────
+  // Uploads through the backend (/api/upload/publications), same flow as the
+  // forms section, instead of uploading directly to Supabase from the client.
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -136,15 +139,19 @@ export default function PublicationsSection() {  // no prop needed
 
     setUploadProgress("Uploading PDF...");
     try {
-      const result = await uploadVacancyDocument(file);
-      if (result.success && result.path) {
+      const result = await uploadPublicationFile.execute(file);
+      // apiUpload resolves the full ApiResponse envelope ({ success, data, message }),
+      // not the raw payload — the actual { path, fileName } lives under .data.
+      const path = (result as { data?: { path?: string } } | null)?.data?.path;
+
+      if (path) {
         setFormData((prev) => ({
           ...prev,
-          file_path: result.path!,
+          file_path: path,
           filename:  file.name,
         }));
       } else {
-        throw new Error(result.error || "Upload failed");
+        throw new Error(uploadPublicationFile.error || "Upload failed");
       }
     } catch (err) {
       console.error("PDF upload failed:", err);

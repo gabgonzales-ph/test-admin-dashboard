@@ -5,7 +5,6 @@ import { username } from 'better-auth/plugins'
 import { twoFactor } from 'better-auth/plugins/two-factor'
 import { Kysely, PostgresDialect } from 'kysely'
 import { Pool } from 'pg'
-import bcrypt from 'bcryptjs'
 
 const db = new Kysely<any>({
   dialect: new PostgresDialect({
@@ -61,7 +60,7 @@ user: {
     window: 60,
     max: 10,
     customRules: {
-      '/sign-in/username': { window: 60 * 15, max: 5 },
+      '/sign-in/username': { window: 60 * 5, max: 10 },
     },
   },
 

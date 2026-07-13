@@ -193,7 +193,7 @@ export default function ChatbotSection() {
         }
       )
       .subscribe((status) => {
-        console.log('[Realtime] admin-conv status:', status);
+
       });
 
     channelRef.current = channel;
@@ -215,7 +215,7 @@ export default function ChatbotSection() {
         fetchConversations();
       })
       .subscribe((status) => {
-        console.log('[Realtime] admin-conversations status:', status);
+      
       });
 
     convChannelRef.current = channel;

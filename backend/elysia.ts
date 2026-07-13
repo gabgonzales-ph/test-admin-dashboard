@@ -11,7 +11,7 @@ import { articleRoutes } from '@/backend/routes/articles'
 import { mediaRoutes } from '@/backend/routes/media'
 import { bannerRoutes } from '@/backend/routes/banners'
 import { documentRoutes } from '@/backend/routes/documents'
-import { disclosureRoutes } from '@/backend/routes/disclosure'
+import { transparencyRoutes } from '@/backend/routes/transparency'
 import { notificationRoutes } from '@/backend/routes/notifications'
 import { auditLogRoutes } from './routes/auditLogs'
 import { publicationRoutes } from '@/backend/routes/publications'
@@ -20,6 +20,7 @@ import { errorHandler, AppError } from './middleware/error'  // FIX — import A
 import { auditMiddleware } from './middleware/audit'
 import { authenticatedSupabase } from '@/backend/config/database'
 import { formsRoutes } from './routes/forms'
+import { uploadRoutes } from './routes/upload'
 
 // FIX #2 — jwt import removed from this file.
 // jwt is registered exclusively inside authMiddleware (middleware/auth.ts).
@@ -140,12 +141,13 @@ export const app = new Elysia()
       .use(documentRoutes)
       .use(mediaRoutes)
       .use(bannerRoutes)
-      .use(disclosureRoutes)
+      .use(transparencyRoutes)
       .use(publicationRoutes)
       .use(notificationRoutes)
       .use(auditLogRoutes)
       .use(chatRoutes)
       .use(formsRoutes)
+      .use(uploadRoutes)   
   })
   .use(staticPlugin({
     assets: 'public',

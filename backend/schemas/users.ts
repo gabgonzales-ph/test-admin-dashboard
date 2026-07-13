@@ -18,15 +18,15 @@ export const SECTION_KEYS = [
 export type SectionKey = typeof SECTION_KEYS[number];
 
 export const UserAccountSchema = z.object({
-  user_id: z.number(),
+  userId: z.number(),
   username: z.string().min(3).max(100),
-  password_hash: z.string(),
+  passwordHash: z.string(),
   role: z.string().min(1).max(50),
   permissions: z.array(z.string()).default([]),
-  is_active: z.boolean().default(true),
-  last_login: z.coerce.date().nullable(),
-  created_at: z.coerce.date(),
-  updated_at: z.coerce.date(),
+  isActive: z.boolean().default(true),
+  lastLogin: z.coerce.date().nullable(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
 });
 
 export const CreateUserSchema = z.object({

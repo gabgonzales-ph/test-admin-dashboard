@@ -23,11 +23,6 @@ export function isAdmin(user: AuthUser): boolean {
 export const authMiddleware = new Elysia({ name: 'auth' })
   .derive({ as: 'global' }, async ({ request }) => {
 
-    // ── DEBUG (remove after confirming auth works) ──────────────────────────
-    const cookieHeader = request.headers.get('cookie')
-    console.log('[AUTH] cookie header:', cookieHeader ?? 'NONE')
-    // ───────────────────────────────────────────────────────────────────────
-
     let session: Awaited<ReturnType<typeof auth.api.getSession>> = null
 
     try {
@@ -38,10 +33,6 @@ export const authMiddleware = new Elysia({ name: 'auth' })
       console.error('[AUTH] getSession error:', err)
       return { user: null as AuthUser | null }
     }
-
-    // ── DEBUG ───────────────────────────────────────────────────────────────
-    console.log('[AUTH] session user:', session?.user?.name ?? 'null')
-    // ───────────────────────────────────────────────────────────────────────
 
     if (!session?.user) {
       return { user: null as AuthUser | null }

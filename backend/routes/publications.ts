@@ -10,12 +10,24 @@ import { CreatePublicationSchema, UpdatePublicationSchema } from '@/backend/sche
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 
+const PUBLICATIONS_BUCKET = 'documents'
+const PUBLICATIONS_FOLDER = 'publications'
+
 function getPublicUrl(filePath: string): string | null {
   if (!filePath) return null
-  const { data } = authenticatedSupabase.storage
-    .from('vacancies')
+  const { data } = supabase.storage
+    .from(PUBLICATIONS_BUCKET)
     .getPublicUrl(filePath)
   return data?.publicUrl ?? null
+}
+
+// Mirrors forms.ts's getFolderForCategory — rebuilds the path server-side so
+// the stored file_path always lives under publications/, regardless of what
+// the client sends. Keeps it consistent with what /upload/publications
+// already produced and prevents a client from pointing file_path elsewhere.
+function normalizeFilePath(filePath: string): string {
+  const basename = filePath.split('/').pop()!
+  return `${PUBLICATIONS_FOLDER}/${basename}`
 }
 
 export const publicationRoutes = new Elysia({ prefix: '/publications' })
@@ -121,11 +133,13 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     assertUser(user)
     const validated = CreatePublicationSchema.parse(body)
 
+    const filePath = normalizeFilePath(validated.file_path)
+
     const { data, error } = await authenticatedSupabase
       .from('publications')
       .insert({
         filename:    validated.filename,
-        file_path:   validated.file_path,
+        file_path:   filePath,
         uploaded_by: user.userId,
         created_at:  new Date().toISOString(),
         updated_at:  new Date().toISOString(),
@@ -138,7 +152,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
       throw new Error('Failed to create publication')
     }
 
-    await auditHelpers.logFileUpload(user.userId, 'pdf', validated.file_path, data.publication_id)
+    await auditHelpers.logFileUpload(user.userId, 'pdf', filePath, data.publication_id)
     await auditHelpers.logUserAction(user.userId, 'CREATE', 'publication', data.publication_id, {
       created_by: user.userId,
       filename:   validated.filename,
@@ -171,9 +185,11 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (fetchError || !existing) throwNotFoundError('Publication')
 
+    const newFilePath = validated.file_path ? normalizeFilePath(validated.file_path) : undefined
+
     const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
-    if (validated.filename)  updateData.filename  = validated.filename
-    if (validated.file_path) updateData.file_path = validated.file_path
+    if (validated.filename) updateData.filename  = validated.filename
+    if (newFilePath)        updateData.file_path = newFilePath
 
     const { data, error } = await authenticatedSupabase
       .from('publications')
@@ -184,9 +200,9 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (error || !data) throw new Error('Failed to update publication')
 
-    if (validated.file_path && validated.file_path !== existing!.file_path) {
-      await authenticatedSupabase.storage.from('vacancies').remove([existing!.file_path])
-      await auditHelpers.logFileUpload(user.userId, 'pdf', validated.file_path, id)
+    if (newFilePath && newFilePath !== existing!.file_path) {
+      await authenticatedSupabase.storage.from(PUBLICATIONS_BUCKET).remove([existing!.file_path])
+      await auditHelpers.logFileUpload(user.userId, 'pdf', newFilePath, id)
       await auditHelpers.logFileDelete(user.userId, 'pdf', existing!.file_path, id)
     }
 
@@ -229,7 +245,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (records && records.length > 0) {
       await authenticatedSupabase.storage
-        .from('vacancies')
+        .from(PUBLICATIONS_BUCKET)
         .remove(records.map(r => r.file_path))
 
       await Promise.all(
@@ -274,7 +290,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     if (fetchError || !existing) throwNotFoundError('Publication')
 
-    await authenticatedSupabase.storage.from('vacancies').remove([existing!.file_path])
+    await authenticatedSupabase.storage.from(PUBLICATIONS_BUCKET).remove([existing!.file_path])
 
     const { error } = await authenticatedSupabase
       .from('publications')

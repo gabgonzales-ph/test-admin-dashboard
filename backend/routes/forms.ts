@@ -8,19 +8,19 @@ import {
   CreateFormDocumentSchema,
   UpdateFormDocumentSchema,
   CATEGORY_FOLDER_MAP,
-} from '@/backend/schemas/transparency/forms'
+} from '@/backend/schemas/forms'
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 
 type FormStatus = 'active' | 'archived'
 
 function getFolderForCategory(categorySlug: string): string {
-  return CATEGORY_FOLDER_MAP[categorySlug] ?? categorySlug
+  return `forms/${CATEGORY_FOLDER_MAP[categorySlug] ?? categorySlug}`
 }
 
 function getPublicUrl(filePath: string): string | null {
   if (!filePath) return null
-  const { data } = supabase.storage.from('forms').getPublicUrl(filePath)
+  const { data } = supabase.storage.from('documents').getPublicUrl(filePath)
   return data?.publicUrl ?? null
 }
 
@@ -232,7 +232,7 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
       }
 
       if (existing!.file_url && updateData.file_url !== existing!.file_url) {
-        await authenticatedSupabase.storage.from('forms').remove([existing!.file_url])
+        await authenticatedSupabase.storage.from('documents').remove([existing!.file_url])
       }
     }
 
@@ -270,7 +270,7 @@ export const formsRoutes = new Elysia({ prefix: '/forms' })
     if (fetchError || !existing) throwNotFoundError('Form document')
 
     if (existing!.file_url) {
-      await authenticatedSupabase.storage.from('forms').remove([existing!.file_url])
+      await authenticatedSupabase.storage.from('documents').remove([existing!.file_url])
     }
 
     const { error } = await authenticatedSupabase

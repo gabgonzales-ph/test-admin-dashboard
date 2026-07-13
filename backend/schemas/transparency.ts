@@ -5,24 +5,22 @@ import { supabase } from '@/lib/supabase/client'
  * Valid categories for disclosure documents.
  */
 export const DISCLOSURE_CATEGORIES = [
-  'city-ordinance',
-  'city-resolution',
+  'city-ordinance-&-resolution',
   'executive-order',
   'bids-awards',
   'financial-aid',
-  'full-disclosure',       // ← add this
+  'full-disclosure',
 ] as const
 
 /**
  * Maps frontend categories to their respective Supabase storage folders.
  */
 export const CATEGORY_FOLDER_MAP: Record<string, string> = {
-  'city-ordinance': 'ordinances',
-  'city-resolution': 'resolutions',
+  'city-ordinance-&-resolution': 'city ordinances & resolution',
   'executive-order': 'executive_orders',
   'bids-awards': 'bids_awards',
   'financial-aid': 'financial_aid',
-  'full-disclosure': 'full_disclosure',  // ← add this
+  'full-disclosure': 'full_disclosure',
 }
 
 /**

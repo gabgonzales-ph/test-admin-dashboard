@@ -15,10 +15,10 @@ const LOGOUT_MESSAGES: Record<string, string> = {
 
 // Maps better-auth error codes/messages → user-friendly strings.
 // better-auth returns error.message (string) on the result object.
-function resolveLoginError(message: string): string {
+function resolveLoginError(message: string, httpStatus?: number): string {
   const m = message.toLowerCase()
 
-  if (m.includes('rate limit') || m.includes('too many') || m.includes('429'))
+  if (httpStatus === 429 || m.includes('rate limit') || m.includes('too many') || m.includes('429'))
     return "Too many login attempts. Please wait a few minutes and try again."
 
   if (m.includes('invalid') && (m.includes('password') || m.includes('credentials')))
@@ -91,15 +91,14 @@ function LoginForm() {
     setError(null);
     try {
       const result = await login(credentials.username, credentials.password);
-      if (result === "ok") {
+      if (result.status === "ok") {
         router.replace("/");
         router.refresh();
-      } else if (result === "error") {
-        // better-auth doesn't expose the raw error here; AuthContext swallows it.
-        // Throw a generic message — resolveLoginError will catch it.
-        throw new Error("Invalid username or password");
+      } else if (result.status === "error") {
+        setError(resolveLoginError(result.message, result.httpStatus));
+        return
       }
-      // result === "totp_required" → twoFactor.required becomes true, AnimatePresence handles it
+      // result.status === "totp_required" → twoFactor.required becomes true, AnimatePresence handles it
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err)
       setError(resolveLoginError(message))

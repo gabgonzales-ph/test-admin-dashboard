@@ -31,8 +31,6 @@ export const auditHelpers = {
         })
         .select()
 
-      console.log('[AUDIT] Insert result:', JSON.stringify({ data, error }, null, 2))
-
       if (error) console.error('[AUDIT] Insert error:', error)
     } catch (err) {
       console.error('[AUDIT] Exception:', err)

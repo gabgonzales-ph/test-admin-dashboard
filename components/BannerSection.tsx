@@ -10,7 +10,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useGetBannersManage, useCreateBanner, useUpdateBanner, useDeleteBanner } from "@/hooks/useBannersApi";
 import { useCreateMedia, apiRequest } from "@/hooks";
-import { uploadImageToSupabase } from '@/lib/supabase-upload';
+import { apiUpload } from '@/hooks/apiRequest';
 import Image from 'next/image';
 
 interface Banner {
@@ -101,27 +101,50 @@ export default function BannerSection() {
     return [...unique].sort((a, b) => a.order_index - b.order_index);
   })();
 
-  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingImage(true);
-    setUploadProgress('Uploading image...');
-    try {
-      const result = await uploadImageToSupabase(file, 'media', 'banners');
-      if (result.success && result.url) {
-        setFormData(prev => ({ ...prev, image_path: result.url! }));
-      } else {
-        alert(result.error || 'Failed to upload image');
-      }
-    } catch (e) {
-      console.error('Upload error:', e);
-      alert('Failed to upload image. Please try again.');
-    } finally {
-      setUploadingImage(false);
-      setUploadProgress('');
-      if (fileInputRef.current) fileInputRef.current.value = '';
+const handleFileSelect = async (
+  e: React.ChangeEvent<HTMLInputElement>
+) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+
+  setUploadingImage(true);
+  setUploadProgress("Uploading image...");
+
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+
+    const response = await apiUpload<{
+      path: string;
+      url: string;
+      fileName: string;
+    }>("/upload/banners", fd);
+
+    if (response.data?.url) {
+      setFormData(prev => ({
+        ...prev,
+        image_path: response.data.url,
+      }));
+    } else {
+      alert("Failed to upload image");
     }
-  };
+  } catch (e: any) {
+    console.error("Upload error:", e);
+
+    alert(
+      e?.error?.message ||
+      e?.message ||
+      "Failed to upload image. Please try again."
+    );
+  } finally {
+    setUploadingImage(false);
+    setUploadProgress("");
+
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
+};
 
   const openCreateModal = () => {
     setModalMode('create');

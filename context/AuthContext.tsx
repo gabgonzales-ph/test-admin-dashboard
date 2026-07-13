@@ -52,12 +52,17 @@ export type TwoFactorState =
   | { required: false }
   | { required: true; userId: string }
 
+export type LoginResult =
+  | { status: 'ok' }
+  | { status: 'totp_required' }
+  | { status: 'error'; message: string; httpStatus?: number }
+
 export interface AuthContextType {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
   twoFactor: TwoFactorState
-  login: (username: string, password: string) => Promise<'ok' | 'totp_required' | 'error'>
+  login: (username: string, password: string) => Promise<LoginResult>
   verifyTotp: (code: string) => Promise<boolean>
   logout: (reason?: 'manual' | 'idle_timeout' | 'absolute_timeout') => Promise<void>
   hasPermission: (section: SectionKey) => boolean
@@ -87,22 +92,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // ── Login ──────────────────────────────────────────────────────────────────
 
   const login = useCallback(
-    async (username: string, password: string): Promise<'ok' | 'totp_required' | 'error'> => {
+    async (username: string, password: string): Promise<LoginResult> => {
       const result = await signIn.username({ username, password })
 
       if (result.error) {
-        console.error('[LOGIN] error:', result.error.message)
-        return 'error'
+        console.error('[LOGIN] error:', result.error.message, 'status:', result.error.status)
+        return {
+          status: 'error',
+          message: result.error.message ?? 'Login failed',
+          httpStatus: result.error.status,
+        }
       }
 
       // BetterAuth twoFactor plugin returns twoFactorRedirect when TOTP is enabled
       if ((result.data as any)?.twoFactorRedirect) {
         setTwoFactor({ required: true, userId: (result.data as any).userId ?? '' })
-        return 'totp_required'
+        return { status: 'totp_required' }
       }
 
       setTwoFactor({ required: false })
-      return 'ok'
+      return { status: 'ok' }
     },
     [],
   )
