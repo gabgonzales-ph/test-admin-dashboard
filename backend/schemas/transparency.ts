@@ -1,10 +1,10 @@
 import { supabase } from '@/lib/supabase/client'
- import { z } from 'zod'
+import { z } from 'zod'
 
 /**
- * Valid categories for disclosure documents.
+ * Valid categories for transparency documents.
  */
-export const DISCLOSURE_CATEGORIES = [
+export const TRANSPARENCY_CATEGORIES = [
   'city-ordinance-&-resolution',
   'executive-order',
   'bids-awards',
@@ -13,7 +13,8 @@ export const DISCLOSURE_CATEGORIES = [
 ] as const
 
 /**
- * Maps frontend categories to their respective Supabase storage folders.
+ * Maps frontend categories to their respective storage subfolders
+ * (all live under the `documents` bucket, `transparency/` prefix).
  */
 export const CATEGORY_FOLDER_MAP: Record<string, string> = {
   'city-ordinance-&-resolution': 'city ordinances & resolution',
@@ -24,10 +25,10 @@ export const CATEGORY_FOLDER_MAP: Record<string, string> = {
 }
 
 /**
- * Zod Schema for creating a new disclosure document.
+ * Zod Schema for creating a new transparency document.
  */
-export const CreateDisclosureDocumentSchema = z.object({
-  category: z.enum(DISCLOSURE_CATEGORIES),
+export const CreateTransparencyDocumentSchema = z.object({
+  category: z.enum(TRANSPARENCY_CATEGORIES),
   title: z.string().min(1, 'Title is required'),
   date_passed: z.string().refine((date) => !isNaN(Date.parse(date)), {
     message: 'Invalid date format',
@@ -37,17 +38,21 @@ export const CreateDisclosureDocumentSchema = z.object({
 })
 
 /**
- * Zod Schema for updating an existing disclosure document.
+ * Zod Schema for updating an existing transparency document.
  */
-export const UpdateDisclosureDocumentSchema = CreateDisclosureDocumentSchema.partial()
+export const UpdateTransparencyDocumentSchema = CreateTransparencyDocumentSchema.partial()
 
-export async function uploadDisclosureDocument(file: File, category: string) {
+/**
+ * Uploads a transparency document to the `documents` bucket, under
+ * `transparency/<category-folder>/<generated-filename>`.
+ */
+export async function uploadTransparencyDocument(file: File, category: string) {
   try {
-    const bucket = 'disclosure'
+    const bucket = 'documents'
     const folder = CATEGORY_FOLDER_MAP[category] || 'others'
     const fileExt = file.name.split('.').pop()
     const fileName = `${Math.random().toString(36).substring(2)}-${Date.now()}.${fileExt}`
-    const filePath = `${folder}/${fileName}`
+    const filePath = `transparency/${folder}/${fileName}`
 
     const { data, error } = await supabase.storage
       .from(bucket)

@@ -11,7 +11,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import {
   useGetArticlesManage, useGetBannersManage, useGetAuditLogs,
-  useGetUsers, useGetCategories, useGetDisclosureDocuments,
+  useGetUsers, useGetCategories, useGetTransparencyDocuments,
 } from "@/hooks";
 
 type StatCardData = {
@@ -40,7 +40,7 @@ interface DashboardStats {
   total_users: number;
   total_articles: number;
   total_categories: number;
-  total_disclosure_documents: number;
+  total_transparency_documents: number;
   active_banners: number;
 }
 
@@ -62,11 +62,11 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
   const canManageNews        = hasPermission('news');
   const canManageBanners     = hasPermission('banners');
   const canManageCategories  = hasPermission('categories');
-  const canManageDisclosure  = hasPermission('disclosure-portal');
+  const canManageTransparency = hasPermission('transparency');
   const canManageUsers       = isAdmin();
   const canManageChat        = hasPermission('chatbot');
   const canManagePublisher = hasPermission('publications');
-  const canManageDisclosurePortal = hasPermission('disclosure-portal');
+  const canManageTransparencyPortal = hasPermission('transparency');
   const canManageForms       = hasPermission('downloadable-forms');
 
   const [auditLogs,      setAuditLogs]      = useState<AuditLog[]>([]);
@@ -80,14 +80,14 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
   const getAuditLogsApi  = useGetAuditLogs();
   const getUsersApi      = useGetUsers();
   const getCategoriesApi = useGetCategories();
-  const getDisclosureApi = useGetDisclosureDocuments();
+  const getTransparencyApi = useGetTransparencyDocuments();
 
   const fetchDashboardData = useCallback(async () => {
     if (currentPage === 1) setIsLoadingStats(true);
 
     const [articlesResponse, bannersResponse, auditResponse] = await Promise.all([
-      currentPage === 1 ? getArticlesApi.execute({ status: 'published' }) : Promise.resolve(null),
-      currentPage === 1 ? getBannersApi.execute({ active: true })         : Promise.resolve(null),
+      currentPage === 1 && canManageNews    ? getArticlesApi.execute({ status: 'published' }) : Promise.resolve(null),
+      currentPage === 1 && canManageBanners ? getBannersApi.execute({ active: true })         : Promise.resolve(null),
       getAuditLogsApi.execute({ limit: 3, page: currentPage }),
     ]);
 
@@ -107,27 +107,27 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
 
     if (currentPage === 1) {
       if (canManageUsers) {
-        const [usersResponse, categoriesResponse, disclosureResponse] = await Promise.all([
+        const [usersResponse, categoriesResponse, transparencyResponse] = await Promise.all([
           getUsersApi.execute(),
           getCategoriesApi.execute(),
-          getDisclosureApi.execute({ status: 'active' }),
+          getTransparencyApi.execute({ status: 'active' }),
         ]);
         setDashboardStats(prev => ({
           ...prev,
           total_users:                usersResponse?.pagination?.total     || 0,
           total_categories:           categoriesResponse?.pagination?.total || 0,
-          total_disclosure_documents: disclosureResponse?.pagination?.total || 0,
+          total_transparency_documents: transparencyResponse?.pagination?.total || 0,
         }));
-      } else if (canManageDisclosure) {
-        const disclosureResponse = await getDisclosureApi.execute();
+      } else if (canManageTransparency) {
+        const transparencyResponse = await getTransparencyApi.execute();
         setDashboardStats(prev => ({
           ...prev,
-          total_disclosure_documents: disclosureResponse?.pagination?.total || 0,
+          total_transparency_documents: transparencyResponse?.pagination?.total || 0,
         }));
       }
       setIsLoadingStats(false);
     }
-  }, [currentPage, canManageUsers, canManageDisclosure]);
+  }, [currentPage, canManageUsers, canManageTransparency, canManageNews, canManageBanners]);
 
   useEffect(() => { fetchDashboardData(); }, [fetchDashboardData]);
 
@@ -139,12 +139,12 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
   const getStatsCards = (): StatCardData[] => {
     const cards: StatCardData[] = [];
 
-    if (canManageDisclosure) {
+    if (canManageTransparency) {
       cards.push({
         icon:      FileText,
         title:     canManageUsers ? "Active Documents" : "My Documents",
-        value:     dashboardStats.total_disclosure_documents?.toString() || "0",
-        subtitle:  canManageUsers ? "Active disclosure documents" : "Your uploaded documents",
+        value:     dashboardStats.total_transparency_documents?.toString() || "0",
+        subtitle:  canManageUsers ? "Active transparency documents" : "Your uploaded documents",
         colorName: "green",
         loading:   isLoadingStats,
       });
@@ -376,13 +376,13 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
         >
           <h3 className="text-xl font-bold text-gray-900 mb-6">Quick Actions</h3>
           <div className="space-y-3">
-            {canManageDisclosure && (
+            {canManageTransparency && (
               <button
-                onClick={() => setActiveSection("disclosure-portal")}
+                onClick={() => setActiveSection("transparency")}
                 className="w-full p-4 bg-linear-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold transition-all duration-200 shadow-sm hover:shadow-md flex items-center justify-center gap-2"
               >
                 <Plus className="w-5 h-5" />
-                Add Disclosure Document
+                Add Transparency Document
               </button>
             )}
 

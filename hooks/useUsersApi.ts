@@ -79,3 +79,13 @@ export function useResetUserPassword() {
   }, []);
   return useApi(apiFunction);
 }
+
+export function useVerifyPassword() {
+  const apiFunction = useCallback(async (password: string) => {
+    return apiRequest('/users/verify-password', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+  }, []);
+  return useApi(apiFunction);
+}

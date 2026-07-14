@@ -32,7 +32,7 @@ function normalizeFilePath(filePath: string): string {
 
 export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
-  // ── Public: List ────────────────────────────────────────────────────────────
+  // ── Public: List (active only) ─────────────────────────────────────────────
 
   .get('/', async ({ query }) => {
     const page   = parseInt(query.page   as string) || 1
@@ -44,6 +44,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     let countQuery = supabase
       .from('publications')
       .select('*', { count: 'exact', head: true })
+      .eq('is_archived', false)
 
     if (search) countQuery = countQuery.ilike('filename', `%${search}%`)
     if (year && month) {
@@ -65,7 +66,8 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     let dataQuery = supabase
       .from('publications')
-      .select('publication_id, filename, file_path, uploaded_by, created_at, updated_at')
+      .select('publication_id, filename, file_path, uploaded_by, is_archived, archived_at, created_at, updated_at')
+      .eq('is_archived', false)
       .order('created_at', { ascending: false })
       .range(from, to)
 
@@ -123,9 +125,82 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
   })
 
   // ── Auth + permission gate (applies to all routes below) ───────────────────
+  // Note: /archives is a static path, so Elysia's router matches it ahead of
+  // the dynamic /:id above regardless of declaration order — no shadowing.
 
   .use(authMiddleware)
   .use(requirePermission('publications'))
+
+  .get('/archives', async ({ query, user }) => {
+    assertUser(user)
+    const page   = parseInt(query.page   as string) || 1
+    const limit  = parseInt(query.limit  as string) || 10
+    const search = query.search as string | undefined
+    const year   = query.year   as string | undefined
+    const month  = query.month  as string | undefined
+
+    let countQuery = authenticatedSupabase
+      .from('publications')
+      .select('*', { count: 'exact', head: true })
+      .eq('is_archived', true)
+
+    if (search) countQuery = countQuery.ilike('filename', `%${search}%`)
+    if (year && month) {
+      const y = parseInt(year), m = parseInt(month)
+      countQuery = countQuery
+        .gte('created_at', new Date(y, m - 1, 1).toISOString())
+        .lt('created_at',  new Date(y, m,     1).toISOString())
+    } else if (year) {
+      countQuery = countQuery
+        .gte('created_at', `${year}-01-01T00:00:00.000Z`)
+        .lt('created_at',  `${parseInt(year) + 1}-01-01T00:00:00.000Z`)
+    }
+
+    const { count, error: countError } = await countQuery
+    if (countError) throw new Error('Failed to fetch archived publication count')
+
+    const from = (page - 1) * limit
+    const to   = page * limit - 1
+
+    let dataQuery = authenticatedSupabase
+      .from('publications')
+      .select('publication_id, filename, file_path, uploaded_by, is_archived, archived_at, created_at, updated_at')
+      .eq('is_archived', true)
+      .order('archived_at', { ascending: false })
+      .range(from, to)
+
+    if (search) dataQuery = dataQuery.ilike('filename', `%${search}%`)
+    if (year && month) {
+      const y = parseInt(year), m = parseInt(month)
+      dataQuery = dataQuery
+        .gte('created_at', new Date(y, m - 1, 1).toISOString())
+        .lt('created_at',  new Date(y, m,     1).toISOString())
+    } else if (year) {
+      dataQuery = dataQuery
+        .gte('created_at', `${year}-01-01T00:00:00.000Z`)
+        .lt('created_at',  `${parseInt(year) + 1}-01-01T00:00:00.000Z`)
+    }
+
+    let { data, error } = await dataQuery
+    if (error) throw new Error('Failed to fetch archived publications')
+
+    if (!year && month) {
+      const m = parseInt(month)
+      data = (data || []).filter(p => new Date(p.created_at).getMonth() + 1 === m)
+    }
+
+    const enriched = (data || []).map(pub => ({
+      ...pub,
+      pdf_url: getPublicUrl(pub.file_path),
+    }))
+
+    return formatPaginationResponse({
+      data:  enriched as unknown[],
+      page,
+      limit,
+      total: count || 0,
+    })
+  })
 
   // ── Create ──────────────────────────────────────────────────────────────────
 
@@ -141,6 +216,7 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
         filename:    validated.filename,
         file_path:   filePath,
         uploaded_by: user.userId,
+        is_archived: false,
         created_at:  new Date().toISOString(),
         updated_at:  new Date().toISOString(),
       })
@@ -223,59 +299,9 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
     })
   })
 
-  // ── Bulk delete (admin only) — registered before /:id to avoid shadowing ───
-
-  .delete('/bulk', async ({ body, user }) => {
-    assertUser(user)
-
-    if (user.role !== 'admin') {
-      throw new AppError('Admin role required', 'AUTHORIZATION_ERROR', 403)
-    }
-
-    const { publication_ids } = body as { publication_ids: number[] }
-
-    if (!Array.isArray(publication_ids) || publication_ids.length === 0) {
-      throwValidationError('publication_ids must be a non-empty array')
-    }
-
-    const { data: records } = await authenticatedSupabase
-      .from('publications')
-      .select('publication_id, file_path')
-      .in('publication_id', publication_ids)
-
-    if (records && records.length > 0) {
-      await authenticatedSupabase.storage
-        .from(PUBLICATIONS_BUCKET)
-        .remove(records.map(r => r.file_path))
-
-      await Promise.all(
-        records.map(r =>
-          auditHelpers.logFileDelete(user.userId, 'pdf', r.file_path, r.publication_id)
-        )
-      )
-    }
-
-    const { error } = await authenticatedSupabase
-      .from('publications')
-      .delete()
-      .in('publication_id', publication_ids)
-
-    if (error) throw new Error('Failed to bulk delete publications')
-
-    await auditHelpers.logUserAction(user.userId, 'BULK_DELETE', 'publication', undefined, {
-      deleted_by:      user.userId,
-      publication_ids,
-      count:           publication_ids.length,
-    })
-
-    return successResponse(null, `Successfully deleted ${publication_ids.length} publications`)
-  }, {
-    body: t.Object({
-      publication_ids: t.Array(t.Number()),
-    })
-  })
-
-  // ── Single delete ───────────────────────────────────────────────────────────
+  // ── Archive (soft delete) ────────────────────────────────────────────────
+  // Note: bulk delete has been removed — it was unused in the UI. Deleting a
+  // publication now archives it (file kept in storage) instead of a hard delete.
 
   .delete('/:id', async ({ params, user }) => {
     assertUser(user)
@@ -284,29 +310,72 @@ export const publicationRoutes = new Elysia({ prefix: '/publications' })
 
     const { data: existing, error: fetchError } = await authenticatedSupabase
       .from('publications')
-      .select('publication_id, filename, file_path')
+      .select('publication_id, filename, file_path, is_archived')
       .eq('publication_id', id)
       .single()
 
     if (fetchError || !existing) throwNotFoundError('Publication')
 
-    await authenticatedSupabase.storage.from(PUBLICATIONS_BUCKET).remove([existing!.file_path])
+    if (existing!.is_archived) throwValidationError('Publication is already archived')
 
-    const { error } = await authenticatedSupabase
+    const now = new Date().toISOString()
+    const { data, error } = await authenticatedSupabase
       .from('publications')
-      .delete()
+      .update({ is_archived: true, archived_at: now, updated_at: now })
       .eq('publication_id', id)
+      .select('*')
+      .single()
 
-    if (error) throw new Error('Failed to delete publication')
+    if (error) throw new Error('Failed to archive publication')
 
-    await auditHelpers.logFileDelete(user.userId, 'pdf', existing!.file_path, existing!.publication_id)
-    await auditHelpers.logUserAction(user.userId, 'DELETE', 'publication', id, {
-      deleted_by: user.userId,
-      filename:   existing!.filename,
-      file_path:  existing!.file_path,
+    await auditHelpers.logUserAction(user.userId, 'ARCHIVE', 'publication', id, {
+      archived_by: user.userId,
+      filename:    existing!.filename,
     })
 
-    return successResponse(null, 'Publication deleted successfully')
+    return successResponse(
+      { ...data, pdf_url: getPublicUrl(data!.file_path) },
+      'Publication archived successfully',
+    )
+  }, {
+    params: t.Object({ id: t.String() })
+  })
+
+  // ── Restore from archives ────────────────────────────────────────────────
+
+  .patch('/:id/restore', async ({ params, user }) => {
+    assertUser(user)
+    const id = parseInt(params.id)
+    if (isNaN(id)) throwValidationError('Invalid publication ID')
+
+    const { data: existing, error: fetchError } = await authenticatedSupabase
+      .from('publications')
+      .select('publication_id, filename, is_archived')
+      .eq('publication_id', id)
+      .single()
+
+    if (fetchError || !existing) throwNotFoundError('Publication')
+
+    if (!existing!.is_archived) throwValidationError('Publication is not archived')
+
+    const { data, error } = await authenticatedSupabase
+      .from('publications')
+      .update({ is_archived: false, archived_at: null, updated_at: new Date().toISOString() })
+      .eq('publication_id', id)
+      .select('*')
+      .single()
+
+    if (error) throw new Error('Failed to restore publication')
+
+    await auditHelpers.logUserAction(user.userId, 'RESTORE', 'publication', id, {
+      restored_by: user.userId,
+      filename:    existing!.filename,
+    })
+
+    return successResponse(
+      { ...data, pdf_url: getPublicUrl(data!.file_path) },
+      'Publication restored successfully',
+    )
   }, {
     params: t.Object({ id: t.String() })
   })

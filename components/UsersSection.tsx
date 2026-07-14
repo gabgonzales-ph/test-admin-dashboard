@@ -10,10 +10,15 @@ import {
   Search,
   X,
   Shield,
+  ShieldCheck,
   CheckCircle,
   XCircle,
   ChevronDown,
   ChevronUp,
+  UserPlus,
+  AlertCircle,
+  AlertTriangle,
+  Lock,
 } from 'lucide-react';
 import {
   useGetUsers,
@@ -21,6 +26,7 @@ import {
   useUpdateUser,
   useDeleteUser,
   useResetUserPassword,
+  useVerifyPassword,
 } from '@/hooks';
 import { usePermissions, SECTION_KEYS, type SectionKey } from '@/context/AuthContext';
 
@@ -28,7 +34,7 @@ const SECTION_LABELS: Record<SectionKey, string> = {
 
   'banners':            'Banners',
   'news':               'News',
-  'disclosure-portal':  'Disclosure Portal',
+  'transparency':       'Transparency',
   'downloadable-forms': 'Downloadable Forms',
   'publications':       'Publications',
   'chatbot':            'Chatbot',
@@ -95,7 +101,7 @@ function PermissionsDropdown({
         type="button"
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
+        className="w-full flex items-center justify-between px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
       >
         <span>
           {selected.length === 0
@@ -113,7 +119,7 @@ function PermissionsDropdown({
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden"
+            className="absolute z-50 w-full mt-1.5 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden"
           >
             <label className="flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 cursor-pointer border-b border-gray-100">
               <input
@@ -157,6 +163,12 @@ export default function UsersSection() {
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'password'>('create');
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
+  // Action authorization: re-confirm the acting admin's password before
+  // create / edit / delete mutations on user_accounts go through.
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authPassword, setAuthPassword] = useState('');
+  const [pendingAction, setPendingAction] = useState<{ label: string; run: () => Promise<void> } | null>(null);
+
   const [formData, setFormData] = useState<UserFormData>({
     username: '',
     password: '',
@@ -175,6 +187,7 @@ export default function UsersSection() {
   const updateUserApi = useUpdateUser();
   const deleteUserApi = useDeleteUser();
   const resetPasswordApi = useResetUserPassword();
+  const verifyPasswordApi = useVerifyPassword();
 
   const loadUsers = useCallback(async () => {
     const params: GetUsersParams = { page: currentPage, limit: 20 };
@@ -215,36 +228,88 @@ export default function UsersSection() {
     setIsModalOpen(true);
   };
 
+  const closeModal = useCallback(() => {
+    setIsModalOpen(false);
+    setIsAuthModalOpen(false);
+    setPendingAction(null);
+    setAuthPassword('');
+  }, []);
+
 const handleSubmit = useCallback(async (e: React.FormEvent) => {
   e.preventDefault();
-  if (modalMode === 'create') {
-    const success = await createUserApi.execute({
-      username: formData.username,
-      password: formData.password!,
-      role: formData.role,
-      permissions: formData.permissions,
-    });
-    if (success) { setIsModalOpen(false); loadUsers(); }
-  } else if (modalMode === 'edit') {
-    const success = await updateUserApi.execute(selectedUser!.user_id, {
-      username: formData.username,
-      role: formData.role,
-      permissions: formData.permissions,
-      is_active: formData.is_active,
-    });
-    if (success) { setIsModalOpen(false); loadUsers(); }
-  } else if (modalMode === 'password') {
-    const success = await resetPasswordApi.execute(selectedUser!.user_id, formData.password!);
-    if (success) setIsModalOpen(false);
-  }
-}, [modalMode, formData, selectedUser, createUserApi, updateUserApi, resetPasswordApi, loadUsers]);
 
-const handleDelete = useCallback(async (userId: number) => {
-  if (confirm('Are you sure you want to delete this user?')) {
-    const success = await deleteUserApi.execute(userId);
-    if (success) loadUsers();
+  if (modalMode === 'password') {
+    setPendingAction({
+      label: `reset ${selectedUser?.username ?? "this user's"} password`,
+      run: async () => {
+        const success = await resetPasswordApi.execute(selectedUser!.user_id, formData.password!);
+        if (success) setIsModalOpen(false);
+      },
+    });
+    setAuthPassword('');
+    setIsAuthModalOpen(true);
+    return;
   }
+
+  if (modalMode === 'create') {
+    setPendingAction({
+      label: 'create this user',
+      run: async () => {
+        const success = await createUserApi.execute({
+          username: formData.username,
+          password: formData.password!,
+          role: formData.role,
+          permissions: formData.permissions,
+        });
+        if (success) { setIsModalOpen(false); loadUsers(); }
+      },
+    });
+  } else if (modalMode === 'edit') {
+    setPendingAction({
+      label: `update ${selectedUser?.username ?? 'this user'}`,
+      run: async () => {
+        const success = await updateUserApi.execute(selectedUser!.user_id, {
+          username: formData.username,
+          role: formData.role,
+          permissions: formData.permissions,
+          is_active: formData.is_active,
+        });
+        if (success) { setIsModalOpen(false); loadUsers(); }
+      },
+    });
+  }
+  setAuthPassword('');
+  setIsAuthModalOpen(true);
+}, [modalMode, formData, selectedUser, createUserApi, updateUserApi, resetPasswordApi, loadUsers, verifyPasswordApi]);
+
+const handleDelete = useCallback((userId: number, username: string) => {
+  setPendingAction({
+    label: `delete ${username}`,
+    run: async () => {
+      const success = await deleteUserApi.execute(userId);
+      if (success) {
+        setIsModalOpen(false);
+        loadUsers();
+      }
+    },
+  });
+  setAuthPassword('');
+  setIsAuthModalOpen(true);
 }, [deleteUserApi, loadUsers]);
+
+const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
+  e.preventDefault();
+  if (!pendingAction) return;
+
+  const verified = await verifyPasswordApi.execute(authPassword);
+  if (!verified) return; // error surfaced in the auth modal
+
+  const action = pendingAction;
+  setIsAuthModalOpen(false);
+  setAuthPassword('');
+  setPendingAction(null);
+  await action.run();
+}, [pendingAction, authPassword, verifyPasswordApi]);
 
   const isAdminRole = formData.role === 'admin';
   const users: User[] = Array.isArray(usersData) ? usersData : [];
@@ -379,14 +444,8 @@ const handleDelete = useCallback(async (userId: number) => {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          <button onClick={() => openPasswordModal(user)} className="p-2 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors" title="Reset Password">
-                            <Key size={15} />
-                          </button>
                           <button onClick={() => openEditModal(user)} className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit User">
                             <Edit size={15} />
-                          </button>
-                          <button onClick={() => handleDelete(user.user_id)} className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Delete User">
-                            <Trash2 size={15} />
                           </button>
                         </div>
                       </td>
@@ -414,59 +473,93 @@ const handleDelete = useCallback(async (userId: number) => {
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
-            onClick={() => setIsModalOpen(false)}
+            onClick={closeModal}
           >
+            <div className="flex flex-col items-center w-full max-w-lg" onClick={(e) => e.stopPropagation()}>
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto"
+              initial={{ scale: 0.95, opacity: 0, y: 8 }} animate={{ scale: 1, opacity: 1, y: 0 }} exit={{ scale: 0.95, opacity: 0, y: 8 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+              className={`bg-white rounded-t-2xl w-full shadow-2xl max-h-[90vh] flex flex-col overflow-hidden ${isAuthModalOpen ? '' : 'rounded-b-2xl'}`}
             >
-              <div className="flex items-center justify-between mb-6">
-                <h3 className="text-xl font-bold text-gray-800">
-                  {modalMode === 'create' ? 'Create New User' : modalMode === 'edit' ? 'Edit User' : 'Reset Password'}
-                </h3>
-                <button onClick={() => setIsModalOpen(false)} className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">
+              {/* Header */}
+              <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100">
+                <div className={`flex items-center justify-center w-10 h-10 rounded-xl shrink-0 ${
+                  modalMode === 'password' ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
+                }`}>
+                  {modalMode === 'create' && <UserPlus size={20} />}
+                  {modalMode === 'edit' && <Edit size={18} />}
+                  {modalMode === 'password' && <Key size={18} />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-lg font-bold text-gray-800 leading-tight">
+                    {modalMode === 'create' ? 'Create New User' : modalMode === 'edit' ? 'Edit User' : 'Reset Password'}
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5 truncate">
+                    {modalMode === 'create' && 'Add a new user and set their section access'}
+                    {modalMode === 'edit' && (selectedUser ? `Editing ${selectedUser.username}` : 'Update account details')}
+                    {modalMode === 'password' && (selectedUser ? `Set a new password for ${selectedUser.username}` : 'Set a new password')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="p-2 -mr-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors shrink-0"
+                >
                   <X size={20} />
                 </button>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Body */}
+              <form id="user-form" onSubmit={handleSubmit} className="px-6 py-5 space-y-6 overflow-y-auto">
 
-                {/* Username */}
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Username</label>
-                  <input
-                    type="text"
-                    value={formData.username}
-                    onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                    disabled={modalMode === 'password'}
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-gray-100"
-                    required
-                  />
-                </div>
+                {/* Account section */}
+                <div className="space-y-4">
+                  {modalMode !== 'password' && (
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Account</p>
+                  )}
 
-                {/* Password */}
-                {(modalMode === 'create' || modalMode === 'password') && (
+                  {/* Username */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                      {modalMode === 'password' ? 'New Password' : 'Password'}
+                      Username {modalMode !== 'password' && <span className="text-red-400">*</span>}
                     </label>
                     <input
-                      type="password"
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                      className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                      required minLength={6}
+                      type="text"
+                      value={formData.username}
+                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                      disabled={modalMode === 'password'}
+                      className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors disabled:bg-gray-50 disabled:text-gray-500"
+                      required
                     />
-                    <p className="text-xs text-gray-400 mt-1">Minimum 6 characters</p>
                   </div>
-                )}
 
-                {/* Role + Restrictions */}
-                {modalMode !== 'password' && (
-                  <>
+                  {/* Password */}
+                  {(modalMode === 'create' || modalMode === 'password') && (
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">Role</label>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                        {modalMode === 'password' ? 'New Password' : 'Password'} <span className="text-red-400">*</span>
+                      </label>
+                      <input
+                        type="password"
+                        value={formData.password}
+                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                        className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
+                        required minLength={6}
+                      />
+                      <p className="text-xs text-gray-400 mt-1.5">Minimum 6 characters</p>
+                    </div>
+                  )}
+                </div>
+
+                {/* Access & permissions section */}
+                {modalMode !== 'password' && (
+                  <div className="space-y-4 pt-1 border-t border-gray-100">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 pt-4">Access &amp; Permissions</p>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                        Role <span className="text-red-400">*</span>
+                      </label>
                       <select
                         value={formData.role}
                         onChange={(e) => {
@@ -476,7 +569,7 @@ const handleDelete = useCallback(async (userId: number) => {
                             : formData.permissions;
                           setFormData({ ...formData, role: newRole, permissions: newPermissions });
                         }}
-                        className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
                         required
                       >
                         <option value="" disabled>Select a role...</option>
@@ -486,28 +579,30 @@ const handleDelete = useCallback(async (userId: number) => {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                        Section Access
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="text-sm font-medium text-gray-700">Section Access</label>
                         {isAdminRole && (
-                          <span className="ml-2 text-xs font-normal text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
+                          <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
                             Admin — full access
                           </span>
                         )}
-                      </label>
+                      </div>
                       <PermissionsDropdown
                         selected={formData.permissions}
                         onChange={(keys) => setFormData({ ...formData, permissions: keys })}
                         disabled={isAdminRole}
                       />
                       {!isAdminRole && formData.permissions.length === 0 && (
-                        <p className="text-xs text-amber-600 mt-1">
+                        <p className="flex items-center gap-1.5 text-xs text-amber-600 mt-1.5">
+                          <AlertTriangle size={12} className="shrink-0" />
                           No sections selected — this user won&apos;t be able to access anything.
                         </p>
                       )}
                     </div>
 
                     {modalMode === 'edit' && (
-                      <div className="flex items-center gap-2 pt-1">
+                      <label htmlFor="is_active" className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl cursor-pointer">
+                        <span className="text-sm font-medium text-gray-700">Active User</span>
                         <input
                           type="checkbox"
                           id="is_active"
@@ -515,38 +610,135 @@ const handleDelete = useCallback(async (userId: number) => {
                           onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
                           className="w-4 h-4 text-emerald-600 focus:ring-emerald-500 rounded"
                         />
-                        <label htmlFor="is_active" className="text-sm font-medium text-gray-700">Active User</label>
-                      </div>
+                      </label>
                     )}
-                  </>
-                )}
-
-                {(createUserApi.error || updateUserApi.error || resetPasswordApi.error) && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
-                    <p className="text-sm text-red-600">
-                      {createUserApi.error || updateUserApi.error || resetPasswordApi.error}
-                    </p>
                   </div>
                 )}
 
-                <div className="flex gap-3 pt-2">
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-sm transition-colors">
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={createUserApi.loading || updateUserApi.loading || resetPasswordApi.loading}
-                    className="flex-1 px-4 py-3 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold text-sm transition-all disabled:opacity-50"
-                  >
-                    {createUserApi.loading || updateUserApi.loading || resetPasswordApi.loading
-                      ? 'Saving...'
-                      : modalMode === 'create' ? 'Create User'
-                      : modalMode === 'edit' ? 'Update User'
-                      : 'Reset Password'}
-                  </button>
-                </div>
+                {(createUserApi.error || updateUserApi.error || resetPasswordApi.error || deleteUserApi.error) && (
+                  <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-lg">
+                    <AlertCircle size={16} className="text-red-500 shrink-0 mt-0.5" />
+                    <p className="text-sm text-red-600">
+                      {createUserApi.error || updateUserApi.error || resetPasswordApi.error || deleteUserApi.error}
+                    </p>
+                  </div>
+                )}
               </form>
+
+              {/* Footer */}
+              <div className="flex items-center gap-3 px-6 py-4 border-t border-gray-100 bg-white shrink-0">
+                {modalMode === 'edit' && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openPasswordModal(selectedUser!)}
+                      className="p-2.5 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-colors"
+                      title="Reset Password"
+                    >
+                      <Key size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(selectedUser!.user_id, selectedUser!.username)}
+                      disabled={deleteUserApi.loading}
+                      className="p-2.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      title="Delete User"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                )}
+                <div className="flex-1" />
+                <button type="button" onClick={closeModal} className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-sm transition-colors">
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="user-form"
+                  disabled={createUserApi.loading || updateUserApi.loading || resetPasswordApi.loading}
+                  className="px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {createUserApi.loading || updateUserApi.loading || resetPasswordApi.loading
+                    ? 'Saving...'
+                    : modalMode === 'create' ? 'Create User'
+                    : modalMode === 'edit' ? 'Update User'
+                    : 'Reset Password'}
+                </button>
+              </div>
             </motion.div>
+
+            {/* Password re-authorization pill — expands directly beneath the modal */}
+            <AnimatePresence>
+              {isAuthModalOpen && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0, marginTop: 0, borderRadius: 999 }}
+                  animate={{ opacity: 1, height: 'auto', marginTop: 12, borderRadius: 24 }}
+                  exit={{ opacity: 0, height: 0, marginTop: 0, borderRadius: 999 }}
+                  transition={{ duration: 0.25, ease: 'easeOut' }}
+                  className="bg-white w-full shadow-2xl overflow-hidden"
+                >
+                  <div className="flex items-center gap-3 px-6 py-4 border-b border-gray-100">
+                    <div className="flex items-center justify-center w-9 h-9 rounded-xl shrink-0 bg-emerald-50 text-emerald-600">
+                      <ShieldCheck size={18} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-sm font-bold text-gray-800 leading-tight">Password Re-verification</h4>
+                      <p className="text-xs text-gray-400 mt-0.5 truncate">
+                        Enter your password to {pendingAction?.label ?? 'continue'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => { setIsAuthModalOpen(false); setPendingAction(null); setAuthPassword(''); }}
+                      className="p-1.5 -mr-1 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors shrink-0"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+
+                  <form id="auth-form" onSubmit={handleConfirmAuth} className="px-6 py-4 space-y-3">
+                    <div className="relative">
+                      <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <input
+                        type="password"
+                        autoFocus
+                        placeholder="Your password"
+                        value={authPassword}
+                        onChange={(e) => setAuthPassword(e.target.value)}
+                        className="w-full pl-9 pr-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
+                        required
+                      />
+                    </div>
+
+                    {verifyPasswordApi.error && (
+                      <div className="flex items-start gap-2 p-2.5 bg-red-50 border border-red-200 rounded-lg">
+                        <AlertCircle size={15} className="text-red-500 shrink-0 mt-0.5" />
+                        <p className="text-sm text-red-600">{verifyPasswordApi.error}</p>
+                      </div>
+                    )}
+                  </form>
+
+                  <div className="flex gap-3 px-6 py-4 border-t border-gray-100 bg-white shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => { setIsAuthModalOpen(false); setPendingAction(null); setAuthPassword(''); }}
+                      className="flex-1 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold text-sm transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      form="auth-form"
+                      disabled={verifyPasswordApi.loading || !authPassword}
+                      className="flex-1 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-xl font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {verifyPasswordApi.loading ? 'Verifying...' : 'Confirm'}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

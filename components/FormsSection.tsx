@@ -8,15 +8,17 @@ import {
   Plus, Edit, Trash2, Eye, X, Save, AlertCircle,
   FileText, Upload, Loader2, ToggleLeft, ToggleRight,
   ExternalLink, Filter, ClipboardList, Building2,
-  HardHat, Users, HeartHandshake,
+  HardHat, Users, HeartHandshake, Archive, ArchiveRestore,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import {
   useGetFormDocuments,
+  useGetArchivedFormDocuments,
   useGetPublicFormDocuments,
   useCreateFormDocument,
   useUpdateFormDocument,
   useDeleteFormDocument,
+  useRestoreFormDocument,
   FormDocument,
   FormCategory,
   FormStatus,
@@ -35,6 +37,15 @@ const CATEGORIES: { id: FormCategory; label: string; icon: React.ElementType }[]
 
 const currentYear  = new Date().getFullYear()
 const YEAR_OPTIONS = Array.from({ length: 6 }, (_, i) => String(currentYear - i))
+
+const MONTH_OPTIONS = [
+  { value: '1',  label: 'January'   }, { value: '2',  label: 'February' },
+  { value: '3',  label: 'March'     }, { value: '4',  label: 'April'    },
+  { value: '5',  label: 'May'       }, { value: '6',  label: 'June'     },
+  { value: '7',  label: 'July'      }, { value: '8',  label: 'August'   },
+  { value: '9',  label: 'September' }, { value: '10', label: 'October'  },
+  { value: '11', label: 'November'  }, { value: '12', label: 'December' },
+]
 
 // ─── Animation variants ───────────────────────────────────────────────────────
 
@@ -63,10 +74,14 @@ interface FormData {
 export default function FormsSection() {
   const { user, hasPermission, isAdmin } = useAuth()
 
+  // ── View mode
+  const [viewMode, setViewMode] = useState<'active' | 'archives'>('active')
+
   // ── Filters
   const [activeCategory, setActiveCategory] = useState<FormCategory>('business-permits-licensing')
   const [filterStatus,   setFilterStatus]   = useState<'all' | FormStatus>('all')
   const [filterYear,     setFilterYear]     = useState('')
+  const [filterMonth,    setFilterMonth]    = useState('')
   const [search,         setSearch]         = useState('')
 
   // ── Modal
@@ -81,9 +96,9 @@ export default function FormsSection() {
     status:      'active',
   })
 
-  // ── Delete confirm
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [toDelete,          setToDelete]          = useState<FormDocument | null>(null)
+  // ── Archive confirm
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
+  const [toArchive,           setToArchive]           = useState<FormDocument | null>(null)
 
   // ── Upload
   const [uploadProgress,   setUploadProgress]   = useState('')
@@ -91,34 +106,49 @@ export default function FormsSection() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // ── API hooks
-  const adminDocsApi  = useGetFormDocuments()
-  const publicDocsApi = useGetPublicFormDocuments()
-  const getDocsApi    = hasPermission('downloadable-forms') ? adminDocsApi : publicDocsApi
+  const adminDocsApi     = useGetFormDocuments()
+  const publicDocsApi    = useGetPublicFormDocuments()
+  const archivesApi      = useGetArchivedFormDocuments()
+  const getDocsApi       = hasPermission('downloadable-forms') ? adminDocsApi : publicDocsApi
+  const activeApi        = viewMode === 'active' ? getDocsApi : archivesApi
 
-  const createDocApi = useCreateFormDocument()
-  const updateDocApi = useUpdateFormDocument()
-  const deleteDocApi = useDeleteFormDocument()
+  const createDocApi  = useCreateFormDocument()
+  const updateDocApi  = useUpdateFormDocument()
+  const deleteDocApi  = useDeleteFormDocument()
+  const restoreDocApi = useRestoreFormDocument()
 
   // ─── Data ──────────────────────────────────────────────────────────────────
 
   const documents: FormDocument[] = (() => {
-    const raw = getDocsApi.data
+    const raw = activeApi.data
     if (!raw) return []
     if (Array.isArray(raw)) return raw as FormDocument[]
     return ((raw as any).data ?? []) as FormDocument[]
   })()
 
-  const { execute: executeGetDocs } = getDocsApi
+  const { execute: executeGetDocs }  = getDocsApi
+  const { execute: executeArchives } = archivesApi
 
   const loadDocuments = useCallback(async () => {
-    await executeGetDocs({
-      category: activeCategory,
-      ...(filterStatus !== 'all' && { status: filterStatus }),
-      ...(filterYear && { year: filterYear }),
-      ...(search     && { search }),
-      limit: 100,
-    })
-  }, [executeGetDocs, activeCategory, filterStatus, filterYear, search])
+    if (viewMode === 'active') {
+      await executeGetDocs({
+        category: activeCategory,
+        ...(filterStatus !== 'all' && { status: filterStatus }),
+        ...(filterYear && { year: filterYear }),
+        ...(filterMonth && { month: filterMonth }),
+        ...(search     && { search }),
+        limit: 100,
+      })
+    } else {
+      await executeArchives({
+        category: activeCategory,
+        ...(filterYear && { year: filterYear }),
+        ...(filterMonth && { month: filterMonth }),
+        ...(search     && { search }),
+        limit: 100,
+      })
+    }
+  }, [executeGetDocs, executeArchives, viewMode, activeCategory, filterStatus, filterYear, filterMonth, search])
 
   useEffect(() => { loadDocuments() }, [loadDocuments])
 
@@ -224,26 +254,33 @@ export default function FormsSection() {
   // ─── Status toggle ─────────────────────────────────────────────────────────
 
   const handleToggleStatus = async (doc: FormDocument) => {
-    const newStatus: FormStatus = doc.status === 'active' ? 'archived' : 'active'
+    const newStatus: FormStatus = doc.status === 'active' ? 'repealed' : 'active'
     const res = await updateDocApi.execute(doc.id, { status: newStatus })
     if (res?.success) loadDocuments()
   }
 
-  // ─── Delete ────────────────────────────────────────────────────────────────
+  // ─── Archive ───────────────────────────────────────────────────────────────
 
-  const confirmDelete = (doc: FormDocument) => {
-    setToDelete(doc)
-    setShowDeleteConfirm(true)
+  const confirmArchive = (doc: FormDocument) => {
+    setToArchive(doc)
+    setShowArchiveConfirm(true)
   }
 
-  const handleDelete = async () => {
-    if (!toDelete) return
-    const res = await deleteDocApi.execute(toDelete.id)
+  const handleArchive = async () => {
+    if (!toArchive) return
+    const res = await deleteDocApi.execute(toArchive.id)
     if (res?.success) {
       await loadDocuments()
-      setShowDeleteConfirm(false)
-      setToDelete(null)
+      setShowArchiveConfirm(false)
+      setToArchive(null)
     }
+  }
+
+  // ─── Restore ───────────────────────────────────────────────────────────────
+
+  const handleRestore = async (doc: FormDocument) => {
+    const res = await restoreDocApi.execute(doc.id)
+    if (res?.success) loadDocuments()
   }
 
   // ─── Permissions ───────────────────────────────────────────────────────────
@@ -265,19 +302,36 @@ export default function FormsSection() {
           <div>
             <h2 className="text-3xl font-bold text-gray-800 mb-2">Forms</h2>
             <p className="text-gray-600">
-              {isAdmin()
-                ? 'Manage all downloadable forms across departments'
-                : 'View and download relevant documents and forms'}
+              {viewMode === 'archives'
+                ? 'Archived forms — restore to bring them back to the active list'
+                : isAdmin()
+                  ? 'Manage all downloadable forms across departments'
+                  : 'View and download relevant documents and forms'}
             </p>
           </div>
-          {hasPermission('downloadable-forms') && (
-            <button
-              onClick={openCreateModal}
-              className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200"
-            >
-              <Plus size={20} /><span>Add Form</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {hasPermission('downloadable-forms') && (
+              <button
+                onClick={() => setViewMode(v => v === 'active' ? 'archives' : 'active')}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium border transition-colors ${
+                  viewMode === 'archives'
+                    ? 'bg-gray-800 text-white border-gray-800'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                }`}
+              >
+                <Archive size={17} />
+                <span>{viewMode === 'archives' ? 'Back to Active' : 'Archives'}</span>
+              </button>
+            )}
+            {viewMode === 'active' && hasPermission('downloadable-forms') && (
+              <button
+                onClick={openCreateModal}
+                className="flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white rounded-lg font-semibold shadow-sm hover:shadow-md transition-all duration-200"
+              >
+                <Plus size={20} /><span>Add Form</span>
+              </button>
+            )}
+          </div>
         </div>
       </motion.div>
 
@@ -289,7 +343,7 @@ export default function FormsSection() {
           {CATEGORIES.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
-              onClick={() => { setActiveCategory(id); setFilterYear(''); setSearch('') }}
+              onClick={() => { setActiveCategory(id); setFilterYear(''); setFilterMonth(''); setSearch('') }}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${
                 activeCategory === id
                   ? 'bg-gradient-to-r from-green-500 to-emerald-600 text-white shadow-sm'
@@ -309,9 +363,9 @@ export default function FormsSection() {
         <div className="flex flex-wrap items-center gap-3">
           <Filter className="text-gray-500" size={18} />
 
-          {hasPermission('downloadable-forms') && (
+          {viewMode === 'active' && hasPermission('downloadable-forms') && (
             <div className="flex gap-2">
-              {(['all', 'active', 'archived'] as const).map(s => (
+              {(['all', 'active', 'repealed'] as const).map(s => (
                 <button key={s} onClick={() => setFilterStatus(s)}
                   className={`px-3 py-1.5 rounded-lg text-sm font-medium capitalize transition-all ${
                     filterStatus === s
@@ -324,6 +378,15 @@ export default function FormsSection() {
               ))}
             </div>
           )}
+
+          <select
+            value={filterMonth}
+            onChange={e => setFilterMonth(e.target.value)}
+            className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          >
+            <option value="">All months</option>
+            {MONTH_OPTIONS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+          </select>
 
           <select
             value={filterYear}
@@ -342,42 +405,48 @@ export default function FormsSection() {
             className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-400 w-52"
           />
 
-          {getDocsApi.pagination && (
+          {activeApi.pagination && (
             <span className="ml-auto text-sm text-gray-500">
-              {getDocsApi.pagination.total} form(s)
+              {activeApi.pagination.total} form(s)
             </span>
           )}
         </div>
       </motion.div>
 
       {/* Loading */}
-      {getDocsApi.loading && (
+      {activeApi.loading && (
         <div className="flex items-center justify-center py-12">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600" />
         </div>
       )}
 
       {/* Error */}
-      {getDocsApi.error && (
+      {activeApi.error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4">
           <div className="flex items-center gap-2 text-red-800">
             <AlertCircle className="w-5 h-5" />
-            <span>{getDocsApi.error}</span>
+            <span>{activeApi.error}</span>
           </div>
         </div>
       )}
 
       {/* Document list */}
-      {!getDocsApi.loading && (
+      {!activeApi.loading && (
         <motion.div variants={fadeInUp} initial="hidden" animate="visible" transition={{ delay: 0.15 }}
           className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200"
         >
-          <h3 className="text-lg font-semibold text-gray-700 mb-4">{activeCategoryLabel}</h3>
+          <h3 className="text-lg font-semibold text-gray-700 mb-4">
+            {activeCategoryLabel}{viewMode === 'archives' ? ' · Archived' : ''}
+          </h3>
 
           {documents.length === 0 ? (
             <div className="text-center py-12">
-              <FileText className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500">No forms found.</p>
+              {viewMode === 'archives'
+                ? <Archive className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                : <FileText className="w-16 h-16 text-gray-300 mx-auto mb-4" />}
+              <p className="text-gray-500">
+                {viewMode === 'archives' ? 'No archived forms.' : 'No forms found.'}
+              </p>
             </div>
           ) : (
             <motion.div className="space-y-3" initial="hidden" animate="visible" variants={listContainer}>
@@ -415,31 +484,43 @@ export default function FormsSection() {
                       >
                         <Eye size={17} />
                       </button>
-                      {canEdit() && (
-                        <>
-                          <button onClick={() => openEditModal(doc)}
-                            className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="Edit"
+                      {viewMode === 'archives' ? (
+                        canEdit() && (
+                          <button onClick={() => handleRestore(doc)}
+                            disabled={restoreDocApi.loading}
+                            className="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50"
+                            title="Restore"
                           >
-                            <Edit size={17} />
+                            <ArchiveRestore size={17} />
                           </button>
-                          <button onClick={() => handleToggleStatus(doc)}
-                            className="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                            title={doc.status === 'active' ? 'Archive' : 'Restore'}
-                          >
-                            {doc.status === 'active'
-                              ? <ToggleRight size={20} className="text-emerald-600" />
-                              : <ToggleLeft  size={20} />}
-                          </button>
-                          {isAdmin() && (
-                            <button onClick={() => confirmDelete(doc)}
-                              className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Delete"
+                        )
+                      ) : (
+                        canEdit() && (
+                          <>
+                            <button onClick={() => openEditModal(doc)}
+                              className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              title="Edit"
                             >
-                              <Trash2 size={17} />
+                              <Edit size={17} />
                             </button>
-                          )}
-                        </>
+                            <button onClick={() => handleToggleStatus(doc)}
+                              className="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                              title={doc.status === 'active' ? 'Set Repealed' : 'Set Active'}
+                            >
+                              {doc.status === 'active'
+                                ? <ToggleRight size={20} className="text-emerald-600" />
+                                : <ToggleLeft  size={20} />}
+                            </button>
+                            {isAdmin() && (
+                              <button onClick={() => confirmArchive(doc)}
+                                className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Archive"
+                              >
+                                <Trash2 size={17} />
+                              </button>
+                            )}
+                          </>
+                        )
                       )}
                     </div>
                   </div>
@@ -518,7 +599,7 @@ export default function FormsSection() {
                       className="w-full px-4 py-2 border text-gray-700 border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                     >
                       <option value="active">Active</option>
-                      <option value="archived">Archived</option>
+                      <option value="repealed">Repealed</option>
                     </select>
                   </div>
                 )}
@@ -631,6 +712,11 @@ export default function FormsSection() {
                   }`}>
                     {selected.status}
                   </span>
+                  {selected.is_archived && (
+                    <span className="inline-block ml-2 px-3 py-1 rounded-full text-sm font-medium bg-amber-100 text-amber-700">
+                      Archived
+                    </span>
+                  )}
                 </div>
                 {selected.pdf_url && (
                   <div>
@@ -655,9 +741,9 @@ export default function FormsSection() {
         )}
       </AnimatePresence>
 
-      {/* Delete Confirm */}
+      {/* Archive Confirm */}
       <AnimatePresence>
-        {showDeleteConfirm && toDelete && (
+        {showArchiveConfirm && toArchive && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
@@ -669,10 +755,10 @@ export default function FormsSection() {
                 <div className="p-3 bg-red-100 rounded-full">
                   <AlertCircle className="w-6 h-6 text-red-600" />
                 </div>
-                <h3 className="text-xl font-bold text-gray-900">Delete form</h3>
+                <h3 className="text-xl font-bold text-gray-900">Archive Form</h3>
               </div>
               <p className="text-gray-600 mb-6">
-                Are you sure you want to delete <strong>{toDelete.title}</strong>? This cannot be undone.
+                Move <strong>{toArchive.title}</strong> to Archives? It will be marked as <strong>Repealed</strong> and removed from the active list. You can restore it anytime from the Archives view — it will stay Repealed until you toggle it back to Active.
               </p>
               {deleteDocApi.error && (
                 <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
@@ -681,17 +767,17 @@ export default function FormsSection() {
               )}
               <div className="flex gap-3">
                 <button
-                  onClick={() => { setShowDeleteConfirm(false); setToDelete(null) }}
+                  onClick={() => { setShowArchiveConfirm(false); setToArchive(null) }}
                   className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
-                  onClick={handleDelete}
+                  onClick={handleArchive}
                   disabled={deleteDocApi.loading}
                   className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
                 >
-                  {deleteDocApi.loading ? 'Deleting...' : 'Delete'}
+                  {deleteDocApi.loading ? 'Archiving...' : 'Archive'}
                 </button>
               </div>
             </motion.div>

@@ -18,14 +18,13 @@ import { signIn, signOut, useSession, authClient } from '@/lib/betterAuth/auth-c
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
-export const USER_ROLES = ['admin', 'staff', 'publisher', 'uploader'] as const
+export const USER_ROLES = ['admin', 'staff'] as const
 export type UserRole = typeof USER_ROLES[number]
 
 export const SECTION_KEYS = [
-  'dashboard',
   'banners',
   'news',
-  'disclosure-portal',
+  'transparency',
   'downloadable-forms',
   'publications',
   'chatbot',

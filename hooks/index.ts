@@ -13,6 +13,6 @@ export * from './useDocumentsApi';
 export * from './useNotificationsApi';
 export * from './useAuditLogsApi';
 export * from './usePublicationsApi'
-export * from './useDisclosureApi'
+export * from './useTransparencyApi'
 
 export { apiRequest, apiUpload } from "./apiRequest";

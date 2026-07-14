@@ -1,4 +1,4 @@
-// backend/schemas/transparency/forms.ts
+// backend/schemas/forms.ts
 
 import { z } from 'zod'
 
@@ -25,7 +25,7 @@ export const CreateFormDocumentSchema = z.object({
     message: 'Invalid date format',
   }),
   file_url:    z.string().min(1, 'File URL is required'),
-  status:      z.enum(['active', 'archived']).default('active'),
+  status:      z.enum(['active', 'repealed']).default('active'),
 })
 
 export const UpdateFormDocumentSchema = CreateFormDocumentSchema.partial()

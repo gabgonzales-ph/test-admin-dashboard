@@ -119,6 +119,32 @@ export const userRoutes = new Elysia()
   // ─── ADMIN middleware ────────────────────────────────────────────────────────
   .use(requireAdmin())
 
+  // ─── Verify acting admin's password (action authorization) ──────────────────
+  // Used to re-confirm identity before create/update/delete on user_accounts.
+  // Does not mutate anything; just checks the password against the caller's own hash.
+  .post(
+    '/users/verify-password',
+    async ({ body, user }) => {
+      assertUser(user)
+
+      const { data: currentUser, error: fetchError } = await authenticatedSupabase
+        .from('user_accounts')
+        .select('password_hash')
+        .eq('user_id', user.userId)
+        .single()
+
+      if (fetchError || !currentUser) throwNotFoundError('User')
+
+      const isValid = await verifyPassword({ password: body.password, hash: currentUser!.password_hash })
+      if (!isValid) throwValidationError('Incorrect password')
+
+      return successResponse(null, 'Password verified')
+    },
+    {
+      body: t.Object({ password: t.String({ minLength: 1 }) }),
+    },
+  )
+
   // ─── List users ──────────────────────────────────────────────────────────────
   .get('/users', async ({ query }) => {
     const page  = parseInt(query.page  as string) || 1
@@ -367,7 +393,9 @@ export const userRoutes = new Elysia()
     },
   )
 
-  // ─── Delete user (soft) ──────────────────────────────────────────────────────
+  // ─── Delete user (hard) ──────────────────────────────────────────────────────
+  // Permanently removes the user from user_accounts as well as their
+  // BetterAuth session/credential/user rows.
   .delete(
     '/users/:id',
     async ({ params, user }) => {
@@ -384,33 +412,43 @@ export const userRoutes = new Elysia()
 
       if (fetchError || !existing) throwNotFoundError('User')
 
-      // Soft-delete: mark inactive in user_accounts
-      const { error } = await authenticatedSupabase
-        .from('user_accounts')
-        .update({ is_active: false, updated_at: new Date().toISOString() })
-        .eq('user_id', userId)
-
-      if (error) throw new AppError('Failed to delete user', 'INTERNAL_ERROR', 500)
-
-      // Mirror to ba_user so active session check blocks them immediately.
-      // ba_user columns are camelCase; updatedAt is handled by a DB trigger.
-      if (existing!.ba_user_id) {
-        await authenticatedSupabase
-          .from('ba_user')
-          .update({ isActive: false })
-          .eq('id', existing!.ba_user_id)
-
-        // Purge all active sessions for this user
-        await authenticatedSupabase
-          .from('ba_session')
-          .delete()
-          .eq('user_id', existing!.ba_user_id)
-      }
-
+      // Log the deletion before the row disappears so the audit trail retains context.
       await auditHelpers.logUserAction(user.userId, 'DELETE', 'user_account', userId, {
         deleted_by: user.userId,
         username: existing!.username,
       })
+
+      // Tear down BetterAuth rows first (sessions -> account -> user), then the
+      // user_accounts row itself, so nothing is left dangling if a step fails.
+      if (existing!.ba_user_id) {
+        await authenticatedSupabase
+          .from('ba_session')
+          .delete()
+          .eq('user_id', existing!.ba_user_id)
+
+        await authenticatedSupabase
+          .from('ba_account')
+          .delete()
+          .eq('userId', existing!.ba_user_id)
+          .eq('providerId', 'credential')
+
+        const { error: baUserError } = await authenticatedSupabase
+          .from('ba_user')
+          .delete()
+          .eq('id', existing!.ba_user_id)
+
+        if (baUserError) {
+          console.error('[DELETE USER] Failed to delete ba_user:', baUserError)
+          throw new AppError('Failed to delete auth account', 'INTERNAL_ERROR', 500)
+        }
+      }
+
+      const { error } = await authenticatedSupabase
+        .from('user_accounts')
+        .delete()
+        .eq('user_id', userId)
+
+      if (error) throw new AppError('Failed to delete user', 'INTERNAL_ERROR', 500)
 
       return successResponse(null, 'User deleted successfully')
     },

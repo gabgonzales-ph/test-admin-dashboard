@@ -5,14 +5,17 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus, Edit, Trash2, Eye, X,
   FileText, Upload, Loader2, ExternalLink, Inbox, Filter,
+  Archive, ArchiveRestore,
 } from "lucide-react";
 
 import { getUserCapabilities } from "@/components/RoleBasedAccess";
 import {
   useGetPublications,
+  useGetArchivedPublications,
   useCreatePublication,
   useUpdatePublication,
   useDeletePublication,
+  useRestorePublication,
   useUploadPublicationFile,
 } from "@/hooks";
 
@@ -24,6 +27,8 @@ interface Publication {
   file_path:   string;
   pdf_url:     string | null;
   uploaded_by: number | null;
+  is_archived: boolean;
+  archived_at: string | null;
   created_at:  string;
   updated_at:  string;
 }
@@ -58,6 +63,7 @@ const fadeInUp = { hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } 
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function PublicationsSection() {  // no prop needed
 
+  const [viewMode,       setViewMode]       = useState<"active" | "archives">("active");
   const [filterYear,     setFilterYear]     = useState("");
   const [filterMonth,    setFilterMonth]    = useState("");
   const [isModalOpen,    setIsModalOpen]    = useState(false);
@@ -66,35 +72,47 @@ export default function PublicationsSection() {  // no prop needed
   const [formData,       setFormData]       = useState<PublicationFormData>({ filename: "", file_path: "" });
   const [uploadProgress, setUploadProgress] = useState("");
 
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
+  const [toArchive,          setToArchive]          = useState<Publication | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const capabilities = getUserCapabilities();
 
   const getPublicationsApi    = useGetPublications();
+  const getArchivesApi        = useGetArchivedPublications();
+  const activeApi             = viewMode === "active" ? getPublicationsApi : getArchivesApi;
   const createPublicationApi  = useCreatePublication();
   const updatePublicationApi  = useUpdatePublication();
   const deletePublicationApi  = useDeletePublication();
+  const restorePublicationApi = useRestorePublication();
   const uploadPublicationFile = useUploadPublicationFile();
 
   const { execute: executeGetPublications } = getPublicationsApi;
+  const { execute: executeGetArchives }     = getArchivesApi;
 
   const loadPublications = useCallback(async () => {
     try {
-      await executeGetPublications({
+      const params = {
         limit: 100,
         ...(filterYear  && { year:  filterYear }),
         ...(filterMonth && { month: filterMonth }),
-      });
+      };
+      if (viewMode === "active") {
+        await executeGetPublications(params);
+      } else {
+        await executeGetArchives(params);
+      }
     } catch (err) {
       console.error("Error loading publications:", err);
     }
-  }, [executeGetPublications, filterYear, filterMonth]);
+  }, [executeGetPublications, executeGetArchives, viewMode, filterYear, filterMonth]);
 
   useEffect(() => { loadPublications(); }, [loadPublications]);
 
-  const publications: Publication[] = Array.isArray(getPublicationsApi.data)
-    ? (getPublicationsApi.data as Publication[])
-    : ((getPublicationsApi.data as { data?: Publication[] })?.data ?? []);
+  const publications: Publication[] = Array.isArray(activeApi.data)
+    ? (activeApi.data as Publication[])
+    : ((activeApi.data as { data?: Publication[] })?.data ?? []);
 
   const filterLabel = [
     filterMonth ? MONTHS[parseInt(filterMonth) - 1] : "",
@@ -162,11 +180,25 @@ export default function PublicationsSection() {  // no prop needed
     }
   };
 
-  // ── Delete ─────────────────────────────────────────────────────────────────
+  // ── Archive / Restore ────────────────────────────────────────────────────
 
-  const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this publication?")) return;
-    const res = await deletePublicationApi.execute(id);
+  const confirmArchive = (pub: Publication) => {
+    setToArchive(pub);
+    setShowArchiveConfirm(true);
+  };
+
+  const handleArchive = async () => {
+    if (!toArchive) return;
+    const res = await deletePublicationApi.execute(toArchive.publication_id);
+    if (res) {
+      await loadPublications();
+      setShowArchiveConfirm(false);
+      setToArchive(null);
+    }
+  };
+
+  const handleRestore = async (id: number) => {
+    const res = await restorePublicationApi.execute(id);
     if (res) loadPublications();
   };
 
@@ -227,18 +259,37 @@ export default function PublicationsSection() {  // no prop needed
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-3xl font-bold text-gray-800 mb-2">Publications</h2>
-            <p className="text-gray-600">Manage job vacancy announcements and PDF uploads</p>
+            <p className="text-gray-600">
+              {viewMode === "archives"
+                ? "Archived publications — restore to bring them back to the active list"
+                : "Manage job vacancy announcements and PDF uploads"}
+            </p>
           </div>
-          {capabilities.canCreate && (
-            <motion.button
-              whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
-              onClick={openCreateModal}
-              className="flex items-center space-x-2 px-6 py-2 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
-            >
-              <Plus size={16} />
-              <span>Add Vacancy</span>
-            </motion.button>
-          )}
+          <div className="flex items-center gap-2">
+            {capabilities.canDelete && (
+              <button
+                onClick={() => setViewMode(v => v === "active" ? "archives" : "active")}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium border transition-colors ${
+                  viewMode === "archives"
+                    ? "bg-gray-800 text-white border-gray-800"
+                    : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                }`}
+              >
+                <Archive size={16} />
+                <span>{viewMode === "archives" ? "Back to Active" : "Archives"}</span>
+              </button>
+            )}
+            {viewMode === "active" && capabilities.canCreate && (
+              <motion.button
+                whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}
+                onClick={openCreateModal}
+                className="flex items-center space-x-2 px-6 py-2 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white rounded-lg font-semibold shadow-lg transition-all duration-200"
+              >
+                <Plus size={16} />
+                <span>Add Vacancy</span>
+              </motion.button>
+            )}
+          </div>
         </div>
       </motion.div>
 
@@ -287,15 +338,15 @@ export default function PublicationsSection() {  // no prop needed
         </div>
 
         {/* States */}
-        {getPublicationsApi.loading ? (
+        {activeApi.loading ? (
           <div className="text-center py-12">
             <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-emerald-500 mx-auto mb-4" />
             <p className="text-gray-500">Loading publications...</p>
           </div>
 
-        ) : getPublicationsApi.error ? (
+        ) : activeApi.error ? (
           <div className="text-center py-12">
-            <p className="text-red-600">{getPublicationsApi.error}</p>
+            <p className="text-red-600">{activeApi.error}</p>
             <button
               onClick={loadPublications}
               className="mt-4 px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
@@ -308,9 +359,11 @@ export default function PublicationsSection() {  // no prop needed
           <div className="text-center py-12">
             <Inbox className="mx-auto text-gray-300 mb-4" size={64} />
             <p className="text-gray-500 text-lg mb-4">
-              No publications found{filterYear || filterMonth ? ` for ${filterLabel}` : ""}.
+              {viewMode === "archives"
+                ? `No archived publications found${filterYear || filterMonth ? ` for ${filterLabel}` : ""}.`
+                : `No publications found${filterYear || filterMonth ? ` for ${filterLabel}` : ""}.`}
             </p>
-            {capabilities.canCreate && (
+            {viewMode === "active" && capabilities.canCreate && (
               <button
                 onClick={openCreateModal}
                 className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600"
@@ -363,7 +416,7 @@ export default function PublicationsSection() {  // no prop needed
                           <Eye size={16} />
                         </button>
 
-                        {capabilities.canEdit && (
+                        {viewMode === "active" && capabilities.canEdit && (
                           <button
                             onClick={() => openEditModal(pub)}
                             className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
@@ -373,14 +426,27 @@ export default function PublicationsSection() {  // no prop needed
                           </button>
                         )}
 
-{capabilities.canDelete && (
-  <button
-    onClick={() => handleDelete(pub.publication_id)}
-    className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-    title="Delete"
-  >
-    <Trash2 size={16} />
-  </button>
+{viewMode === "active" ? (
+  capabilities.canDelete && (
+    <button
+      onClick={() => confirmArchive(pub)}
+      className="p-2 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+      title="Archive"
+    >
+      <Trash2 size={16} />
+    </button>
+  )
+) : (
+  capabilities.canDelete && (
+    <button
+      onClick={() => handleRestore(pub.publication_id)}
+      disabled={restorePublicationApi.loading}
+      className="p-2 text-gray-600 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors disabled:opacity-50"
+      title="Restore"
+    >
+      <ArchiveRestore size={16} />
+    </button>
+  )
 )}
 
                       </div>
@@ -429,6 +495,13 @@ export default function PublicationsSection() {  // no prop needed
                     <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Filename</h4>
                     <p className="text-gray-900 text-lg font-medium">{selected.filename}</p>
                   </div>
+                  {selected.is_archived && (
+                    <div>
+                      <span className="inline-block px-3 py-1 rounded-full text-sm font-medium bg-amber-100 text-amber-700">
+                        Archived
+                      </span>
+                    </div>
+                  )}
                   <div>
                     <h4 className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Date Posted</h4>
                     <p className="text-gray-700">{formatDate(selected.created_at)}</p>
@@ -539,6 +612,55 @@ export default function PublicationsSection() {  // no prop needed
                   </div>
                 </form>
               )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Archive Confirm */}
+      <AnimatePresence>
+        {showArchiveConfirm && toArchive && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+            onClick={() => { setShowArchiveConfirm(false); setToArchive(null); }}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="p-3 bg-red-100 rounded-full">
+                  <Trash2 className="w-6 h-6 text-red-600" />
+                </div>
+                <h3 className="text-xl font-bold text-gray-900">Archive Publication</h3>
+              </div>
+              <p className="text-gray-600 mb-6">
+                Move <strong>{toArchive.filename}</strong> to Archives? It will be removed from the active list, but you can restore it anytime from the Archives view.
+              </p>
+              {deletePublicationApi.error && (
+                <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
+                  <p className="text-sm text-red-800">{deletePublicationApi.error}</p>
+                </div>
+              )}
+              <div className="flex gap-3">
+                <button
+                  onClick={() => { setShowArchiveConfirm(false); setToArchive(null); }}
+                  className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleArchive}
+                  disabled={deletePublicationApi.loading}
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50"
+                >
+                  {deletePublicationApi.loading ? "Archiving..." : "Archive"}
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}

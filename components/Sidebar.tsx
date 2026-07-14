@@ -51,7 +51,7 @@ export default function Sidebar({
     { id: 'dashboard',         name: 'Dashboard',          icon: Home,                 },
     { id: 'banners',           name: 'Banners',             icon: LucideImage,   permissionKey: 'banners'            },
     { id: 'news',              name: 'News',                icon: Newspaper,     permissionKey: 'news'               },
-    { id: 'disclosure-portal', name: 'Transparency',   icon: FileText,      permissionKey: 'disclosure-portal'  },
+    { id: 'transparency',      name: 'Transparency',   icon: FileText,      permissionKey: 'transparency'       },
     { id: 'forms',             name: 'Forms',  icon: ClipboardList, permissionKey: 'downloadable-forms' },
     { id: 'publications',      name: 'Publications',        icon: Briefcase,     permissionKey: 'publications'       },
     { id: 'chatbot',           name: 'Chatbot',             icon: Bot,           permissionKey: 'chatbot'            },

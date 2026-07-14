@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import Navbar from "@/components/Navbar";
 import DashboardOverview from "@/components/DashboardOverview";
-import DisclosurePortalSection from "@/components/DisclosurePortalSection";
+import TransparencySection from "@/components/TransparencySection";
 import NewsSection from "@/components/NewsSection";
 import PublicationsSection from "@/components/PublicationsSection";
 import BannersSection from "@/components/BannerSection";
@@ -38,7 +38,7 @@ export default function App() {
     const sectionPermissionMap: Record<string, string> = {
       'banners':            'banners',
       'news':               'news',
-      'disclosure-portal':  'disclosure-portal',
+      'transparency':       'transparency',
       'forms':              'downloadable-forms',
       'publications':       'publications',
       'chatbot':            'chatbot',
@@ -62,7 +62,7 @@ export default function App() {
   const renderContent = () => {
     switch (activeSection) {
       case "dashboard":         return <DashboardOverview setActiveSection={setActiveSection} />;
-      case "disclosure-portal": return <DisclosurePortalSection />;
+      case "transparency":      return <TransparencySection />;
       case "forms":             return <FormsSection />;
       case "news":              return <NewsSection />;
 case "publications": return <PublicationsSection />;

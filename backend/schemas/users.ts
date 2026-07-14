@@ -6,7 +6,7 @@ export const SECTION_KEYS = [
   'dashboard',
   'banners',
   'news',
-  'disclosure-portal',
+  'transparency',
   'downloadable-forms',
   'publications',
   'chatbot',
