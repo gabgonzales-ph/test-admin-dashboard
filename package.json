@@ -9,8 +9,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-  "test:coverage": "vitest run --coverage"
-
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@better-auth/kysely-adapter": "^1.6.20",
@@ -40,6 +39,7 @@
     "reactflow": "^11.11.4",
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
+    "sharp": "^0.35.3",
     "zod": "^4.1.11"
   },
   "devDependencies": {

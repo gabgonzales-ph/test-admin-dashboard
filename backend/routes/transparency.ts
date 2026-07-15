@@ -1,3 +1,5 @@
+//src/backend/routes/transparency.ts
+
 import { Elysia, t } from 'elysia'
 
 // 1. Get the public client from the new safe location

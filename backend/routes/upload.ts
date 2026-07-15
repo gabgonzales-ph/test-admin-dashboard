@@ -3,6 +3,13 @@ import { authMiddleware, requireAdminOrUploader, assertUser } from '@/backend/mi
 import { successResponse } from '@/backend/utils/response'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { authenticatedSupabase } from '../config/database'
+import { convertToWebp, ImageConversionError } from '@/backend/utils/imageConvert'
+
+// Target caps per your requirements — banners can carry more visual weight
+// (hero/full-width), articles are inline content and should stay lighter.
+const BANNER_MAX_BYTES = 1024 * 1024
+const BANNER_START_QUALITY = 100
+const ARTICLE_MAX_BYTES = 100 * 1024
 
 export const uploadRoutes = new Elysia({ prefix: '/upload' })
   .use(authMiddleware)
@@ -19,17 +26,22 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
     try {
       const timestamp = Date.now()
       const randomString = Math.random().toString(36).substring(2, 15)
-      const fileExt = file.name.split('.').pop()
-      const fileName = `banner-${timestamp}-${randomString}.${fileExt}`
+      // Output is always .webp now, regardless of the uploaded extension.
+      const fileName = `banner-${timestamp}-${randomString}.webp`
       const filePath = `banners/${fileName}`
 
       const arrayBuffer = await file.arrayBuffer()
-      const buffer = new Uint8Array(arrayBuffer)
+      const originalBuffer = Buffer.from(arrayBuffer)
+
+      const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
+        maxBytes: BANNER_MAX_BYTES,
+        startQuality: BANNER_START_QUALITY,
+      })
 
       const { data, error } = await authenticatedSupabase.storage
         .from('media')
         .upload(filePath, buffer, {
-          contentType: file.type,
+          contentType: 'image/webp',
           cacheControl: '3600',
           upsert: false,
         })
@@ -46,7 +58,12 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
 
       if (!signedUrlData) throw new Error('Failed to generate signed URL')
 
-      await auditHelpers.logFileUpload(user.userId, 'image', data.path)
+      await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
+        file_path: data.path,
+        originalSizeBytes: file.size,
+        convertedSizeBytes: sizeBytes,
+        webpQuality: quality,
+      })
 
       return successResponse(
         { path: data.path, url: signedUrlData.signedUrl, fileName },
@@ -54,6 +71,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       )
     } catch (error) {
       console.error('Upload exception:', error)
+      if (error instanceof ImageConversionError) throw new Error(error.message)
       throw new Error(error instanceof Error ? error.message : 'Upload failed')
     }
   })
@@ -69,17 +87,20 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
     try {
       const timestamp = Date.now()
       const randomString = Math.random().toString(36).substring(2, 15)
-      const fileExt = file.name.split('.').pop()
-      const fileName = `article-${timestamp}-${randomString}.${fileExt}`
+      const fileName = `article-${timestamp}-${randomString}.webp`
       const filePath = `articles/${fileName}`
 
       const arrayBuffer = await file.arrayBuffer()
-      const buffer = new Uint8Array(arrayBuffer)
+      const originalBuffer = Buffer.from(arrayBuffer)
+
+      const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
+        maxBytes: ARTICLE_MAX_BYTES,
+      })
 
       const { data, error } = await authenticatedSupabase.storage
         .from('media')
         .upload(filePath, buffer, {
-          contentType: file.type,
+          contentType: 'image/webp',
           cacheControl: '3600',
           upsert: false,
         })
@@ -96,7 +117,12 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
 
       if (!signedUrlData) throw new Error('Failed to generate signed URL')
 
-      await auditHelpers.logFileUpload(user.userId, 'image', data.path)
+      await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
+        file_path: data.path,
+        originalSizeBytes: file.size,
+        convertedSizeBytes: sizeBytes,
+        webpQuality: quality,
+      })
 
       return successResponse(
         { path: data.path, url: signedUrlData.signedUrl, fileName },
@@ -104,6 +130,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       )
     } catch (error) {
       console.error('Upload exception:', error)
+      if (error instanceof ImageConversionError) throw new Error(error.message)
       throw new Error(error instanceof Error ? error.message : 'Upload failed')
     }
   })
@@ -214,7 +241,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
     }
   })
 
-  .post('/disclosure', async ({ body, user }) => {
+  .post('/transparency', async ({ body, user }) => {
     assertUser(user)
     const { file, category } = body as { file: File; category?: string }
 
