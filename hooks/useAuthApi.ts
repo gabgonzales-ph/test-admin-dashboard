@@ -18,7 +18,9 @@ export function useLogin() {
   const execute = useCallback(
     async (credentials: { username: string; password: string }) => {
       const result = await login(credentials.username, credentials.password)
-      if (result === 'error') throw new Error('Invalid username or password')
+      if (result.status === 'error') {
+        throw new Error(result.message || 'Invalid username or password')
+      }
       return result
     },
     [login],
