@@ -25,7 +25,15 @@ export default function App() {
   const router = useRouter();
   const [activeSection, setActiveSection] = useState<string>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  
+  const [mounted, setMounted] = useState(false);
+
+  // Ensures the client's first render matches the server's render exactly.
+  // useSession() can resolve isLoading synchronously on the client before
+  // hydration finishes, which caused a hydration mismatch (server always
+  // renders the loading branch, client was skipping straight to content).
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
@@ -75,7 +83,7 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
     }
   };
 
-  if (isLoading) {
+  if (!mounted || isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-emerald-50 flex items-center justify-center">
         <div className="text-center">
