@@ -25,6 +25,13 @@ export interface ConvertToWebpOptions {
   minQuality?: number
   /** How much to reduce quality by on each retry. Default 10. */
   step?: number
+  /**
+   * Cap on the longest side (px), preserving aspect ratio. Prevents huge
+   * source images from being crushed down to tiny quality just to hit
+   * maxBytes — we shrink dimensions first/alongside instead of relying on
+   * quality alone. Default 2000. Pass `false` to disable resizing entirely.
+   */
+  maxDimension?: number | false
 }
 
 export interface ConvertToWebpResult {
@@ -35,13 +42,22 @@ export interface ConvertToWebpResult {
 }
 
 /**
- * Converts an image buffer to WebP, reducing quality step-by-step until
- * the output fits under `maxBytes`. Dimensions are never changed.
+ * Converts an image buffer to WebP, reducing quality (and, if needed,
+ * dimensions) step-by-step until the output fits under `maxBytes`.
+ *
+ * Two things beyond a naive quality loop are important here, especially for
+ * text/graphic-heavy assets like banners:
+ *  - `.rotate()` auto-applies EXIF orientation before we strip metadata,
+ *    so phone photos don't come out sideways.
+ *  - `smartSubsample: true` uses higher-quality (slower) chroma subsampling
+ *    so sharp text/logos don't get color fringing/ringing artifacts around
+ *    edges, which is what WebP's default subsampling does to high-contrast
+ *    edges.
  *
  * Throws ImageConversionError if:
  *  - the input mime type is GIF (explicitly unsupported)
  *  - the input mime type isn't jpeg/png/webp
- *  - the image can't be brought under maxBytes even at minQuality
+ *  - the image can't be brought under maxBytes even at minQuality/min size
  */
 export async function convertToWebp(
   input: Buffer,
@@ -60,20 +76,50 @@ export async function convertToWebp(
     )
   }
 
-  const { maxBytes, startQuality = 80, minQuality = 35, step = 10 } = opts
+  const {
+    maxBytes,
+    startQuality = 80,
+    minQuality = 35,
+    step = 10,
+    maxDimension: maxDimensionOpt = 2000,
+  } = opts
 
   let quality = startQuality
+  let maxDimension = maxDimensionOpt === false ? null : maxDimensionOpt
   let buffer: Buffer
 
+  const encode = async () => {
+    let pipeline = sharp(input).rotate()
+    if (maxDimension) {
+      pipeline = pipeline.resize({
+        width: maxDimension,
+        height: maxDimension,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+    }
+    return pipeline
+      .webp({ quality, smartSubsample: true })
+      .toBuffer()
+  }
+
   try {
-    buffer = await sharp(input).webp({ quality }).toBuffer()
+    buffer = await encode()
   } catch {
     throw new ImageConversionError('The uploaded file could not be read as a valid image.')
   }
 
+  // First, back off quality.
   while (buffer.length > maxBytes && quality > minQuality) {
     quality = Math.max(minQuality, quality - step)
-    buffer = await sharp(input).webp({ quality }).toBuffer()
+    buffer = await encode()
+  }
+
+  // If quality alone can't hit the target, start shrinking dimensions too,
+  // rather than leaving quality pinned at the floor on a huge canvas.
+  while (buffer.length > maxBytes && maxDimension && maxDimension > 400) {
+    maxDimension = Math.round(maxDimension * 0.85)
+    buffer = await encode()
   }
 
   if (buffer.length > maxBytes) {
