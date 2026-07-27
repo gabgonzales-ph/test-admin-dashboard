@@ -3,15 +3,8 @@ import { authMiddleware, requirePermission, assertUser } from '@/backend/middlew
 import { successResponse } from '@/backend/utils/response'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { authenticatedSupabase } from '../config/database'
-import { convertToWebp, ImageConversionError } from '@/backend/utils/imageConvert'
 import { AppError } from '@/backend/middleware/error'
 import type { SectionKey } from '@/backend/schemas/users'
-
-// Target caps per your requirements — banners can carry more visual weight
-// (hero/full-width), articles are inline content and should stay lighter.
-const BANNER_MAX_BYTES = 1024 * 1024
-const BANNER_START_QUALITY = 100
-const ARTICLE_MAX_BYTES = 100 * 1024
 
 export const uploadRoutes = new Elysia({ prefix: '/upload' })
   .use(authMiddleware)
@@ -31,22 +24,18 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       try {
         const timestamp = Date.now()
         const randomString = Math.random().toString(36).substring(2, 15)
-        // Output is always .webp now, regardless of the uploaded extension.
-        const fileName = `banner-${timestamp}-${randomString}.webp`
+        // Keep the original extension/mimetype — no conversion.
+        const fileExt = file.name.split('.').pop()
+        const fileName = `banner-${timestamp}-${randomString}.${fileExt}`
         const filePath = `banners/${fileName}`
 
         const arrayBuffer = await file.arrayBuffer()
-        const originalBuffer = Buffer.from(arrayBuffer)
-
-        const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
-          maxBytes: BANNER_MAX_BYTES,
-          startQuality: BANNER_START_QUALITY,
-        })
+        const buffer = Buffer.from(arrayBuffer)
 
         const { data, error } = await authenticatedSupabase.storage
           .from('media')
           .upload(filePath, buffer, {
-            contentType: 'image/webp',
+            contentType: file.type,
             cacheControl: '3600',
             upsert: false,
           })
@@ -66,8 +55,6 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
           file_path: data.path,
           originalSizeBytes: file.size,
-          convertedSizeBytes: sizeBytes,
-          webpQuality: quality,
         })
 
         return successResponse(
@@ -76,7 +63,6 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         )
       } catch (error) {
         console.error('Upload exception:', error)
-        if (error instanceof ImageConversionError) throw new Error(error.message)
         throw new Error(error instanceof Error ? error.message : 'Upload failed')
       }
     })
@@ -97,20 +83,17 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       try {
         const timestamp = Date.now()
         const randomString = Math.random().toString(36).substring(2, 15)
-        const fileName = `article-${timestamp}-${randomString}.webp`
+        const fileExt = file.name.split('.').pop()
+        const fileName = `article-${timestamp}-${randomString}.${fileExt}`
         const filePath = `articles/${fileName}`
 
         const arrayBuffer = await file.arrayBuffer()
-        const originalBuffer = Buffer.from(arrayBuffer)
-
-        const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
-          maxBytes: ARTICLE_MAX_BYTES,
-        })
+        const buffer = Buffer.from(arrayBuffer)
 
         const { data, error } = await authenticatedSupabase.storage
           .from('media')
           .upload(filePath, buffer, {
-            contentType: 'image/webp',
+            contentType: file.type,
             cacheControl: '3600',
             upsert: false,
           })
@@ -130,8 +113,6 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
           file_path: data.path,
           originalSizeBytes: file.size,
-          convertedSizeBytes: sizeBytes,
-          webpQuality: quality,
         })
 
         return successResponse(
@@ -140,7 +121,6 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         )
       } catch (error) {
         console.error('Upload exception:', error)
-        if (error instanceof ImageConversionError) throw new Error(error.message)
         throw new Error(error instanceof Error ? error.message : 'Upload failed')
       }
     })
