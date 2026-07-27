@@ -154,21 +154,58 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
       throw new Error('Cannot reply to a closed conversation')
     }
 
+    const content = (body.content ?? '').trim()
+    const file    = body.file as File | undefined
+
+    if (!content && !file) {
+      throw new Error('Message must contain text or an attachment')
+    }
+
+    let attachment_url:  string | null = null
+    let attachment_type: string | null = null
+    let attachment_size: number | null = null
+
+    if (file) {
+      attachment_type = file.type
+      attachment_size = file.size
+
+      const extension   = file.name.includes('.') ? file.name.split('.').pop() : 'bin'
+      const objectPath  = `${convId}/${Date.now()}-${crypto.randomUUID()}.${extension}`
+
+      const buffer = Buffer.from(await file.arrayBuffer())
+
+      const { error: uploadError } = await authenticatedSupabase
+        .storage
+        .from('chat_attachments')
+        .upload(objectPath, buffer, {
+          contentType: attachment_type,
+          upsert:      false,
+        })
+
+      if (uploadError) throw new Error(`Failed to upload attachment: ${uploadError.message}`)
+
+      const { data: publicUrlData } = authenticatedSupabase
+        .storage
+        .from('chat_attachments')
+        .getPublicUrl(objectPath)
+
+      attachment_url = publicUrlData.publicUrl
+    }
+
     const { data, error } = await authenticatedSupabase
       .from('chat_messages')
       .insert({
         conversation_id: convId,
         sender_type:     'agent',
         sender_id:       user!.userId,
-        content:         body.content.trim(),
+        content,
         is_read:         false,
+        attachment_url,
+        attachment_type,
+        attachment_size,
       })
       .select('*')
       .single()
-
-    console.log('[REPLY] user object:', JSON.stringify(user))
-    console.log('[REPLY] conv fetch:', { conv, fetchError })
-    console.log('[REPLY] insert result:', { data, error })
 
     if (error || !data) throw new Error('Failed to send reply')
 
@@ -182,12 +219,21 @@ export const chatRoutes = new Elysia({ prefix: '/chat' })
     await auditHelpers.logUserAction(user!.userId, 'CREATE', 'chat_message', data.id, {
       conversation_id: convId,
       sent_by:         user!.userId,
+      has_attachment:  !!attachment_url,
     })
 
     return successResponse(data, 'Reply sent')
   }, {
     params: t.Object({ id: t.String() }),
-    body:   t.Object({ content: t.String({ minLength: 1 }) })
+    body:   t.Object({
+      content: t.Optional(t.String()),
+      file:    t.Optional(
+        t.File({
+          maxSize: '10m',
+          type:    ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+        })
+      ),
+    })
   })
 
   // ── /:id routes AFTER sub-paths ──────────────────────────────────────

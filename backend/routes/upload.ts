@@ -1,9 +1,11 @@
 import { Elysia } from 'elysia'
-import { authMiddleware, requireAdminOrUploader, assertUser } from '@/backend/middleware/auth'
+import { authMiddleware, requirePermission, assertUser } from '@/backend/middleware/auth'
 import { successResponse } from '@/backend/utils/response'
 import { auditHelpers } from '@/backend/middleware/audit'
 import { authenticatedSupabase } from '../config/database'
 import { convertToWebp, ImageConversionError } from '@/backend/utils/imageConvert'
+import { AppError } from '@/backend/middleware/error'
+import type { SectionKey } from '@/backend/schemas/users'
 
 // Target caps per your requirements — banners can carry more visual weight
 // (hero/full-width), articles are inline content and should stay lighter.
@@ -13,292 +15,332 @@ const ARTICLE_MAX_BYTES = 100 * 1024
 
 export const uploadRoutes = new Elysia({ prefix: '/upload' })
   .use(authMiddleware)
-  .use(requireAdminOrUploader())
 
-  .post('/banners', async ({ body, user }) => {
-    assertUser(user)
-    const { file } = body as { file: File }
+  // ── /banners ─────────────────────────────────────────────────────────────
+  .group('', (app) => app
+    .use(requirePermission('banners'))
 
-    if (!file) throw new Error('No file provided')
-    if (!file.type.startsWith('image/')) throw new Error('Only image files are allowed')
-    if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
+    .post('/banners', async ({ body, user }) => {
+      assertUser(user)
+      const { file } = body as { file: File }
 
-    try {
-      const timestamp = Date.now()
-      const randomString = Math.random().toString(36).substring(2, 15)
-      // Output is always .webp now, regardless of the uploaded extension.
-      const fileName = `banner-${timestamp}-${randomString}.webp`
-      const filePath = `banners/${fileName}`
+      if (!file) throw new Error('No file provided')
+      if (!file.type.startsWith('image/')) throw new Error('Only image files are allowed')
+      if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
 
-      const arrayBuffer = await file.arrayBuffer()
-      const originalBuffer = Buffer.from(arrayBuffer)
+      try {
+        const timestamp = Date.now()
+        const randomString = Math.random().toString(36).substring(2, 15)
+        // Output is always .webp now, regardless of the uploaded extension.
+        const fileName = `banner-${timestamp}-${randomString}.webp`
+        const filePath = `banners/${fileName}`
 
-      const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
-        maxBytes: BANNER_MAX_BYTES,
-        startQuality: BANNER_START_QUALITY,
-      })
+        const arrayBuffer = await file.arrayBuffer()
+        const originalBuffer = Buffer.from(arrayBuffer)
 
-      const { data, error } = await authenticatedSupabase.storage
-        .from('media')
-        .upload(filePath, buffer, {
-          contentType: 'image/webp',
-          cacheControl: '3600',
-          upsert: false,
+        const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
+          maxBytes: BANNER_MAX_BYTES,
+          startQuality: BANNER_START_QUALITY,
         })
 
-      if (error) {
-        console.error('Upload error:', error)
-        throw new Error(error.message)
-      }
+        const { data, error } = await authenticatedSupabase.storage
+          .from('media')
+          .upload(filePath, buffer, {
+            contentType: 'image/webp',
+            cacheControl: '3600',
+            upsert: false,
+          })
 
-      const expiresIn = 30 * 24 * 60 * 60
-      const { data: signedUrlData } = await authenticatedSupabase.storage
-        .from('media')
-        .createSignedUrl(data.path, expiresIn)
+        if (error) {
+          console.error('Upload error:', error)
+          throw new Error(error.message)
+        }
 
-      if (!signedUrlData) throw new Error('Failed to generate signed URL')
+        const expiresIn = 30 * 24 * 60 * 60
+        const { data: signedUrlData } = await authenticatedSupabase.storage
+          .from('media')
+          .createSignedUrl(data.path, expiresIn)
 
-      await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
-        file_path: data.path,
-        originalSizeBytes: file.size,
-        convertedSizeBytes: sizeBytes,
-        webpQuality: quality,
-      })
+        if (!signedUrlData) throw new Error('Failed to generate signed URL')
 
-      return successResponse(
-        { path: data.path, url: signedUrlData.signedUrl, fileName },
-        'File uploaded successfully'
-      )
-    } catch (error) {
-      console.error('Upload exception:', error)
-      if (error instanceof ImageConversionError) throw new Error(error.message)
-      throw new Error(error instanceof Error ? error.message : 'Upload failed')
-    }
-  })
-
-  .post('/articles', async ({ body, user }) => {
-    assertUser(user)
-    const { file } = body as { file: File }
-
-    if (!file) throw new Error('No file provided')
-    if (!file.type.startsWith('image/')) throw new Error('Only image files are allowed')
-    if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
-
-    try {
-      const timestamp = Date.now()
-      const randomString = Math.random().toString(36).substring(2, 15)
-      const fileName = `article-${timestamp}-${randomString}.webp`
-      const filePath = `articles/${fileName}`
-
-      const arrayBuffer = await file.arrayBuffer()
-      const originalBuffer = Buffer.from(arrayBuffer)
-
-      const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
-        maxBytes: ARTICLE_MAX_BYTES,
-      })
-
-      const { data, error } = await authenticatedSupabase.storage
-        .from('media')
-        .upload(filePath, buffer, {
-          contentType: 'image/webp',
-          cacheControl: '3600',
-          upsert: false,
+        await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
+          file_path: data.path,
+          originalSizeBytes: file.size,
+          convertedSizeBytes: sizeBytes,
+          webpQuality: quality,
         })
 
-      if (error) {
-        console.error('Upload error:', error)
-        throw new Error(error.message)
+        return successResponse(
+          { path: data.path, url: signedUrlData.signedUrl, fileName },
+          'File uploaded successfully'
+        )
+      } catch (error) {
+        console.error('Upload exception:', error)
+        if (error instanceof ImageConversionError) throw new Error(error.message)
+        throw new Error(error instanceof Error ? error.message : 'Upload failed')
       }
+    })
+  )
 
-      const expiresIn = 30 * 24 * 60 * 60
-      const { data: signedUrlData } = await authenticatedSupabase.storage
-        .from('media')
-        .createSignedUrl(data.path, expiresIn)
+  // ── /articles (news section) ────────────────────────────────────────────
+  .group('', (app) => app
+    .use(requirePermission('news'))
 
-      if (!signedUrlData) throw new Error('Failed to generate signed URL')
+    .post('/articles', async ({ body, user }) => {
+      assertUser(user)
+      const { file } = body as { file: File }
 
-      await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
-        file_path: data.path,
-        originalSizeBytes: file.size,
-        convertedSizeBytes: sizeBytes,
-        webpQuality: quality,
-      })
+      if (!file) throw new Error('No file provided')
+      if (!file.type.startsWith('image/')) throw new Error('Only image files are allowed')
+      if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
 
-      return successResponse(
-        { path: data.path, url: signedUrlData.signedUrl, fileName },
-        'File uploaded successfully'
-      )
-    } catch (error) {
-      console.error('Upload exception:', error)
-      if (error instanceof ImageConversionError) throw new Error(error.message)
-      throw new Error(error instanceof Error ? error.message : 'Upload failed')
-    }
-  })
+      try {
+        const timestamp = Date.now()
+        const randomString = Math.random().toString(36).substring(2, 15)
+        const fileName = `article-${timestamp}-${randomString}.webp`
+        const filePath = `articles/${fileName}`
 
-  .post('/forms', async ({ body, user }) => {
-    assertUser(user)
-    const { file, category } = body as { file: File; category?: string }
+        const arrayBuffer = await file.arrayBuffer()
+        const originalBuffer = Buffer.from(arrayBuffer)
 
-    if (!file) throw new Error('No file provided')
-
-    const allowedTypes = [
-      'application/pdf',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'application/vnd.ms-excel',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    ]
-    if (!allowedTypes.includes(file.type)) throw new Error('Unsupported file type')
-    if (file.size > 10 * 1024 * 1024) throw new Error('File size must be less than 10MB')
-
-    // Server-side category → folder mapping, mirrors the old client-side map.
-    // Kept here (not trusting a client-supplied folder string) so the upload
-    // path can't be redirected outside the expected forms/ subfolders.
-    const FORMS_FOLDER_MAP: Record<string, string> = {
-      'business-permits-licensing': 'permits_licensing',
-      'city-planning-development': 'planning_development',
-      'building-official': 'building_official',
-      'civil-society-organizations': 'society_organizations',
-      'senior-citizens-affairs': 'senior_affairs',
-    }
-    const subfolder = (category && FORMS_FOLDER_MAP[category]) || 'others'
-
-    try {
-      const timestamp = Date.now()
-      const randomString = Math.random().toString(36).substring(2, 15)
-      const fileExt = file.name.split('.').pop()
-      const fileName = `${randomString}-${timestamp}.${fileExt}`
-      const filePath = `forms/${subfolder}/${fileName}`
-
-      const arrayBuffer = await file.arrayBuffer()
-      const buffer = new Uint8Array(arrayBuffer)
-
-      const { data, error } = await authenticatedSupabase.storage
-        .from('documents')
-        .upload(filePath, buffer, {
-          contentType: file.type,
-          cacheControl: '3600',
-          upsert: false,
+        const { buffer, quality, sizeBytes } = await convertToWebp(originalBuffer, file.type, {
+          maxBytes: ARTICLE_MAX_BYTES,
         })
 
-      if (error) {
-        console.error('Upload error:', error)
-        throw new Error(error.message)
-      }
+        const { data, error } = await authenticatedSupabase.storage
+          .from('media')
+          .upload(filePath, buffer, {
+            contentType: 'image/webp',
+            cacheControl: '3600',
+            upsert: false,
+          })
 
-      await auditHelpers.logFileUpload(user.userId, 'document', data.path)
+        if (error) {
+          console.error('Upload error:', error)
+          throw new Error(error.message)
+        }
 
-      return successResponse(
-        { path: data.path, fileName },
-        'File uploaded successfully'
-      )
-    } catch (error) {
-      console.error('Upload exception:', error)
-      throw new Error(error instanceof Error ? error.message : 'Upload failed')
-    }
-  })
+        const expiresIn = 30 * 24 * 60 * 60
+        const { data: signedUrlData } = await authenticatedSupabase.storage
+          .from('media')
+          .createSignedUrl(data.path, expiresIn)
 
-  .post('/publications', async ({ body, user }) => {
-    assertUser(user)
-    const { file } = body as { file: File }
+        if (!signedUrlData) throw new Error('Failed to generate signed URL')
 
-    if (!file) throw new Error('No file provided')
-    if (file.type !== 'application/pdf') throw new Error('Only PDF files are allowed for publications')
-    if (file.size > 10 * 1024 * 1024) throw new Error('File size must be less than 10MB')
-
-    try {
-      const timestamp = Date.now()
-      const randomString = Math.random().toString(36).substring(2, 15)
-      const fileExt = file.name.split('.').pop()
-      const fileName = `${randomString}-${timestamp}.${fileExt}`
-      const filePath = `publications/${fileName}`
-
-      const arrayBuffer = await file.arrayBuffer()
-      const buffer = new Uint8Array(arrayBuffer)
-
-      const { data, error } = await authenticatedSupabase.storage
-        .from('documents')
-        .upload(filePath, buffer, {
-          contentType: file.type,
-          cacheControl: '3600',
-          upsert: false,
+        await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
+          file_path: data.path,
+          originalSizeBytes: file.size,
+          convertedSizeBytes: sizeBytes,
+          webpQuality: quality,
         })
 
-      if (error) {
-        console.error('Upload error:', error)
-        throw new Error(error.message)
+        return successResponse(
+          { path: data.path, url: signedUrlData.signedUrl, fileName },
+          'File uploaded successfully'
+        )
+      } catch (error) {
+        console.error('Upload exception:', error)
+        if (error instanceof ImageConversionError) throw new Error(error.message)
+        throw new Error(error instanceof Error ? error.message : 'Upload failed')
       }
+    })
+  )
 
-      await auditHelpers.logFileUpload(user.userId, 'document', data.path)
+  // ── /forms (downloadable-forms section) ─────────────────────────────────
+  .group('', (app) => app
+    .use(requirePermission('downloadable-forms'))
 
-      return successResponse(
-        { path: data.path, fileName },
-        'File uploaded successfully'
-      )
-    } catch (error) {
-      console.error('Upload exception:', error)
-      throw new Error(error instanceof Error ? error.message : 'Upload failed')
-    }
-  })
+    .post('/forms', async ({ body, user }) => {
+      assertUser(user)
+      const { file, category } = body as { file: File; category?: string }
 
-  .post('/transparency', async ({ body, user }) => {
-    assertUser(user)
-    const { file, category } = body as { file: File; category?: string }
+      if (!file) throw new Error('No file provided')
 
-    if (!file) throw new Error('No file provided')
-    if (file.type !== 'application/pdf') throw new Error('Only PDF files are allowed for disclosure documents')
-    if (file.size > 10 * 1024 * 1024) throw new Error('File size must be less than 10MB')
+      const allowedTypes = [
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ]
+      if (!allowedTypes.includes(file.type)) throw new Error('Unsupported file type')
+      if (file.size > 10 * 1024 * 1024) throw new Error('File size must be less than 10MB')
 
-    const CATEGORY_FOLDER_MAP: Record<string, string> = {
-      'city-ordinance-&-resolution': 'city ordinances & resolution',
-      'executive-order': 'executive_orders',
-      'bids-awards': 'bids_awards',
-      'financial-aid': 'financial_aid',
-      'full-disclosure': 'full_disclosure',
-    }
-    const subfolder = (category && CATEGORY_FOLDER_MAP[category]) || 'others'
-
-    try {
-      const timestamp = Date.now()
-      const randomString = Math.random().toString(36).substring(2, 15)
-      const fileExt = file.name.split('.').pop()
-      const fileName = `${randomString}-${timestamp}.${fileExt}`
-      const filePath = `transparency/${subfolder}/${fileName}`
-
-      const arrayBuffer = await file.arrayBuffer()
-      const buffer = new Uint8Array(arrayBuffer)
-
-      const { data, error } = await authenticatedSupabase.storage
-        .from('documents')
-        .upload(filePath, buffer, {
-          contentType: file.type,
-          cacheControl: '3600',
-          upsert: false,
-        })
-
-      if (error) {
-        console.error('Upload error:', error)
-        throw new Error(error.message)
+      // Server-side category → folder mapping, mirrors the old client-side map.
+      // Kept here (not trusting a client-supplied folder string) so the upload
+      // path can't be redirected outside the expected forms/ subfolders.
+      const FORMS_FOLDER_MAP: Record<string, string> = {
+        'business-permits-licensing': 'permits_licensing',
+        'city-planning-development': 'planning_development',
+        'building-official': 'building_official',
+        'civil-society-organizations': 'society_organizations',
+        'senior-citizens-affairs': 'senior_affairs',
       }
+      const subfolder = (category && FORMS_FOLDER_MAP[category]) || 'others'
 
-      await auditHelpers.logFileUpload(user.userId, 'document', data.path)
+      try {
+        const timestamp = Date.now()
+        const randomString = Math.random().toString(36).substring(2, 15)
+        const fileExt = file.name.split('.').pop()
+        const fileName = `${randomString}-${timestamp}.${fileExt}`
+        const filePath = `forms/${subfolder}/${fileName}`
 
-      return successResponse(
-        { path: data.path, fileName },
-        'File uploaded successfully'
-      )
-    } catch (error) {
-      console.error('Upload exception:', error)
-      throw new Error(error instanceof Error ? error.message : 'Upload failed')
-    }
-  })
+        const arrayBuffer = await file.arrayBuffer()
+        const buffer = new Uint8Array(arrayBuffer)
 
+        const { data, error } = await authenticatedSupabase.storage
+          .from('documents')
+          .upload(filePath, buffer, {
+            contentType: file.type,
+            cacheControl: '3600',
+            upsert: false,
+          })
+
+        if (error) {
+          console.error('Upload error:', error)
+          throw new Error(error.message)
+        }
+
+        await auditHelpers.logFileUpload(user.userId, 'document', data.path)
+
+        return successResponse(
+          { path: data.path, fileName },
+          'File uploaded successfully'
+        )
+      } catch (error) {
+        console.error('Upload exception:', error)
+        throw new Error(error instanceof Error ? error.message : 'Upload failed')
+      }
+    })
+  )
+
+  // ── /publications ────────────────────────────────────────────────────────
+  .group('', (app) => app
+    .use(requirePermission('publications'))
+
+    .post('/publications', async ({ body, user }) => {
+      assertUser(user)
+      const { file } = body as { file: File }
+
+      if (!file) throw new Error('No file provided')
+      if (file.type !== 'application/pdf') throw new Error('Only PDF files are allowed for publications')
+      if (file.size > 10 * 1024 * 1024) throw new Error('File size must be less than 10MB')
+
+      try {
+        const timestamp = Date.now()
+        const randomString = Math.random().toString(36).substring(2, 15)
+        const fileExt = file.name.split('.').pop()
+        const fileName = `${randomString}-${timestamp}.${fileExt}`
+        const filePath = `publications/${fileName}`
+
+        const arrayBuffer = await file.arrayBuffer()
+        const buffer = new Uint8Array(arrayBuffer)
+
+        const { data, error } = await authenticatedSupabase.storage
+          .from('documents')
+          .upload(filePath, buffer, {
+            contentType: file.type,
+            cacheControl: '3600',
+            upsert: false,
+          })
+
+        if (error) {
+          console.error('Upload error:', error)
+          throw new Error(error.message)
+        }
+
+        await auditHelpers.logFileUpload(user.userId, 'document', data.path)
+
+        return successResponse(
+          { path: data.path, fileName },
+          'File uploaded successfully'
+        )
+      } catch (error) {
+        console.error('Upload exception:', error)
+        throw new Error(error instanceof Error ? error.message : 'Upload failed')
+      }
+    })
+  )
+
+  // ── /transparency ────────────────────────────────────────────────────────
+  .group('', (app) => app
+    .use(requirePermission('transparency'))
+
+    .post('/transparency', async ({ body, user }) => {
+      assertUser(user)
+      const { file, category } = body as { file: File; category?: string }
+
+      if (!file) throw new Error('No file provided')
+      if (file.type !== 'application/pdf') throw new Error('Only PDF files are allowed for disclosure documents')
+      if (file.size > 10 * 1024 * 1024) throw new Error('File size must be less than 10MB')
+
+      const CATEGORY_FOLDER_MAP: Record<string, string> = {
+        'city-ordinance-&-resolution': 'city ordinances & resolution',
+        'executive-order': 'executive_orders',
+        'bids-awards': 'bids_awards',
+        'financial-aid': 'financial_aid',
+        'full-disclosure': 'full_disclosure',
+      }
+      const subfolder = (category && CATEGORY_FOLDER_MAP[category]) || 'others'
+
+      try {
+        const timestamp = Date.now()
+        const randomString = Math.random().toString(36).substring(2, 15)
+        const fileExt = file.name.split('.').pop()
+        const fileName = `${randomString}-${timestamp}.${fileExt}`
+        const filePath = `transparency/${subfolder}/${fileName}`
+
+        const arrayBuffer = await file.arrayBuffer()
+        const buffer = new Uint8Array(arrayBuffer)
+
+        const { data, error } = await authenticatedSupabase.storage
+          .from('documents')
+          .upload(filePath, buffer, {
+            contentType: file.type,
+            cacheControl: '3600',
+            upsert: false,
+          })
+
+        if (error) {
+          console.error('Upload error:', error)
+          throw new Error(error.message)
+        }
+
+        await auditHelpers.logFileUpload(user.userId, 'document', data.path)
+
+        return successResponse(
+          { path: data.path, fileName },
+          'File uploaded successfully'
+        )
+      } catch (error) {
+        console.error('Upload exception:', error)
+        throw new Error(error instanceof Error ? error.message : 'Upload failed')
+      }
+    })
+  )
+
+  // ── /:bucket/:path (delete) ──────────────────────────────────────────────
+  // No single section applies since bucket/path is generic across upload
+  // types, so the required section is derived from the path prefix at
+  // request time and checked against the caller's permissions (or admin).
   .delete('/:bucket/:path', async ({ params, user }) => {
     assertUser(user)
     const { bucket, path } = params
 
     const allowedBuckets = ['documents', 'media']
     if (!allowedBuckets.includes(bucket)) throw new Error('Invalid bucket name')
+
+    const section = sectionForPath(path)
+    if (user.role !== 'admin') {
+      const permissions: string[] = user.permissions ?? []
+      if (!section || !permissions.includes(section)) {
+        throw new AppError(
+          `Access denied. Required permission: ${section ?? 'unknown'}`,
+          'AUTHORIZATION_ERROR',
+          403,
+        )
+      }
+    }
 
     try {
       const { error } = await authenticatedSupabase.storage.from(bucket).remove([path])
@@ -312,3 +354,23 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       throw new Error(error instanceof Error ? error.message : 'Delete failed')
     }
   })
+
+// Maps a storage path's top-level folder to the permission section that
+// governs it, mirroring the prefixes used by the upload routes above.
+function sectionForPath(path: string): SectionKey | null {
+  const prefix = path.split('/')[0]
+  switch (prefix) {
+    case 'banners':
+      return 'banners'
+    case 'articles':
+      return 'news'
+    case 'forms':
+      return 'downloadable-forms'
+    case 'publications':
+      return 'publications'
+    case 'transparency':
+      return 'transparency'
+    default:
+      return null
+  }
+}

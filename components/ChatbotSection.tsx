@@ -5,7 +5,8 @@ import { motion } from 'framer-motion';
 import {
   Bot, HelpCircle, Briefcase, MessageSquare, RefreshCw,
   Mail, Phone, Globe, Clock, Send, X,
-  CheckCheck, Circle, Tag, ChevronLeft, ChevronRight
+  CheckCheck, Circle, Tag, ChevronLeft, ChevronRight,
+  Paperclip, FileText, Download, ImageIcon
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { useAuth } from '@/context/AuthContext';
@@ -32,6 +33,18 @@ interface ChatMessageRow {
   content:         string;
   is_read:         boolean;
   created_at:      string;
+  attachment_url:  string | null;
+  attachment_type: string | null;
+  attachment_size: number | null;
+}
+
+const ACCEPTED_ATTACHMENT_TYPES = 'image/jpeg,image/png,image/webp,application/pdf';
+const MAX_ATTACHMENT_SIZE       = 10 * 1024 * 1024; // 10MB, mirrors chat_messages_attachment_size_check
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 interface Conversation {
@@ -83,6 +96,12 @@ function authHeaders() {
   return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 }
 
+// Omit Content-Type so the browser sets the multipart boundary itself
+function authHeadersMultipart() {
+  const token = sessionStorage.getItem('token');
+  return { Authorization: `Bearer ${token}` };
+}
+
 // ── Dedup helper ──────────────────────────────────────────────────────────
 
 function mergeMessage(prev: ChatMessageRow[], incoming: ChatMessageRow): ChatMessageRow[] {
@@ -106,11 +125,17 @@ export default function ChatbotSection() {
   const [sending,        setSending]        = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [activeTab,      setActiveTab]      = useState<Tab>('faqs');
-  
+
+  // Attachment state
+  const [attachedFile,    setAttachedFile]    = useState<File | null>(null);
+  const [attachmentPreview, setAttachmentPreview] = useState<string | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+
   // Pagination State
   const [currentPage,    setCurrentPage]    = useState(1);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef   = useRef<HTMLInputElement>(null);
   const channelRef     = useRef<ReturnType<typeof supabaseRealtime.channel> | null>(null);
   const convChannelRef = useRef<ReturnType<typeof supabaseRealtime.channel> | null>(null);
 
@@ -229,18 +254,59 @@ export default function ChatbotSection() {
     };
   }, []);
 
+  // ── Attachments ────────────────────────────────────────────────────────
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file later
+    if (!file) return;
+
+    setAttachmentError(null);
+
+    if (!ACCEPTED_ATTACHMENT_TYPES.split(',').includes(file.type)) {
+      setAttachmentError('Only JPEG, PNG, WEBP images or PDF files are allowed.');
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_SIZE) {
+      setAttachmentError('File is too large. Max size is 10MB.');
+      return;
+    }
+
+    setAttachedFile(file);
+    if (file.type.startsWith('image/')) {
+      setAttachmentPreview(URL.createObjectURL(file));
+    } else {
+      setAttachmentPreview(null);
+    }
+  }
+
+  function clearAttachment() {
+    if (attachmentPreview) URL.revokeObjectURL(attachmentPreview);
+    setAttachedFile(null);
+    setAttachmentPreview(null);
+    setAttachmentError(null);
+  }
+
   // ── Send reply ────────────────────────────────────────────────────────
 
   async function handleSendReply() {
-    if (!replyText.trim() || !selectedConv || sending) return;
-    setSending(true);
     const content = replyText.trim();
+    if ((!content && !attachedFile) || !selectedConv || sending) return;
+
+    setSending(true);
+    const fileToSend = attachedFile;
     setReplyText('');
+    clearAttachment();
+
     try {
+      const formData = new FormData();
+      if (content) formData.append('content', content);
+      if (fileToSend) formData.append('file', fileToSend);
+
       const res = await fetch(`/api/chat/conversations/${selectedConv.id}/reply`, {
         method:  'POST',
-        headers: authHeaders(),
-        body:    JSON.stringify({ content }),
+        headers: authHeadersMultipart(),
+        body:    formData,
       });
       if (!res.ok) throw new Error(`${res.status}`);
       const json = await res.json();
@@ -255,6 +321,10 @@ export default function ChatbotSection() {
       }
     } catch {
       setReplyText(content);
+      setAttachedFile(fileToSend);
+      if (fileToSend?.type.startsWith('image/')) {
+        setAttachmentPreview(URL.createObjectURL(fileToSend));
+      }
     } finally {
       setSending(false);
     }
@@ -399,8 +469,17 @@ export default function ChatbotSection() {
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-gray-500 truncate mt-0.5">
-                          {conv.last_message?.content ?? conv.subject}
+                        <p className="text-xs text-gray-500 truncate mt-0.5 flex items-center gap-1">
+                          {conv.last_message?.attachment_url && !conv.last_message?.content && (
+                            <>
+                              {conv.last_message.attachment_type?.startsWith('image/')
+                                ? <ImageIcon size={11} className="shrink-0" />
+                                : <FileText size={11} className="shrink-0" />}
+                              <span>{conv.last_message.attachment_type?.startsWith('image/') ? 'Photo' : 'File'}</span>
+                            </>
+                          )}
+                          {!(conv.last_message?.attachment_url && !conv.last_message?.content) &&
+                            (conv.last_message?.content ?? conv.subject)}
                         </p>
                       </div>
                       <span className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-full font-medium ${STATUS_STYLES[conv.status]}`}>
@@ -519,7 +598,34 @@ export default function ChatbotSection() {
                             ? 'bg-emerald-500 text-white rounded-br-sm'
                             : 'bg-gray-100 text-gray-800 rounded-bl-sm'
                         }`}>
-                          <p className="whitespace-pre-wrap">{msg.content}</p>
+                          {msg.attachment_url && msg.attachment_type?.startsWith('image/') && (
+                            <a href={msg.attachment_url} target="_blank" rel="noopener noreferrer" className="block mb-2">
+                              <img
+                                src={msg.attachment_url}
+                                alt="Attachment"
+                                className="max-w-full max-h-56 rounded-lg object-cover border border-black/10"
+                              />
+                            </a>
+                          )}
+                          {msg.attachment_url && msg.attachment_type === 'application/pdf' && (
+                            <a
+                              href={msg.attachment_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`flex items-center gap-2 mb-2 px-2.5 py-2 rounded-lg border transition-colors ${
+                                msg.sender_type === 'agent'
+                                  ? 'bg-white/15 border-white/20 hover:bg-white/25'
+                                  : 'bg-white border-gray-200 hover:bg-gray-50'
+                              }`}
+                            >
+                              <FileText size={16} className="shrink-0" />
+                              <span className="text-xs truncate underline underline-offset-2">
+                                {msg.attachment_url.split('/').pop()}
+                              </span>
+                              <Download size={12} className="shrink-0 ml-auto opacity-70" />
+                            </a>
+                          )}
+                          {msg.content && <p className="whitespace-pre-wrap">{msg.content}</p>}
                           <p className={`text-[10px] mt-1 ${
                             msg.sender_type === 'agent' ? 'text-emerald-100' : 'text-gray-400'
                           }`}>
@@ -539,29 +645,65 @@ export default function ChatbotSection() {
                       This conversation is closed. Reopen it to reply.
                     </p>
                   ) : (
-                    <div className="flex items-end gap-2">
-                      <textarea
-                        value={replyText}
-                        onChange={e => setReplyText(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            handleSendReply();
+                    <div className="space-y-2">
+                      {attachmentError && (
+                        <p className="text-xs text-red-500 px-1">{attachmentError}</p>
+                      )}
+
+                      {attachedFile && (
+                        <div className="flex items-center gap-2 px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded-lg w-fit max-w-full">
+                          {attachmentPreview ? (
+                            <img src={attachmentPreview} alt="Preview" className="w-8 h-8 rounded object-cover shrink-0" />
+                          ) : (
+                            <FileText size={16} className="text-gray-500 shrink-0" />
+                          )}
+                          <span className="text-xs text-gray-600 truncate max-w-[160px]">{attachedFile.name}</span>
+                          <span className="text-[10px] text-gray-400 shrink-0">{formatFileSize(attachedFile.size)}</span>
+                          <button onClick={clearAttachment} className="shrink-0 p-0.5 text-gray-400 hover:text-red-500 transition-colors">
+                            <X size={13} />
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex items-end gap-2">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept={ACCEPTED_ATTACHMENT_TYPES}
+                          onChange={handleFileSelect}
+                          className="hidden"
+                        />
+                        <button
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={sending}
+                          title="Attach image or PDF"
+                          className="shrink-0 p-2.5 text-gray-500 hover:text-emerald-600 hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Paperclip size={16} />
+                        </button>
+                        <textarea
+                          value={replyText}
+                          onChange={e => setReplyText(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              handleSendReply();
+                            }
+                          }}
+                          placeholder="Type a reply…"
+                          rows={1}
+                          className="flex-1 resize-none text-sm px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-gray-800 placeholder:text-gray-400 max-h-24 overflow-y-auto"
+                        />
+                        <button onClick={handleSendReply}
+                          disabled={(!replyText.trim() && !attachedFile) || sending}
+                          className="shrink-0 p-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {sending
+                            ? <RefreshCw size={16} className="animate-spin" />
+                            : <Send size={16} />
                           }
-                        }}
-                        placeholder="Type a reply…"
-                        rows={1}
-                        className="flex-1 resize-none text-sm px-3 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white text-gray-800 placeholder:text-gray-400 max-h-24 overflow-y-auto"
-                      />
-                      <button onClick={handleSendReply}
-                        disabled={!replyText.trim() || sending}
-                        className="shrink-0 p-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                      >
-                        {sending
-                          ? <RefreshCw size={16} className="animate-spin" />
-                          : <Send size={16} />
-                        }
-                      </button>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
