@@ -19,6 +19,7 @@ import CategoriesSection from "@/components/CategoriesSection";
 import ActivityLogsSection from "@/components/ActivityLogsSection";
 import ChatbotSection from "@/components/ChatbotSection";
 import FormsSection from "@/components/FormsSection";
+import CSMSection from "@/components/CSMSection";
 
 export default function App() {
   const { user, isLoading, logout, isAuthenticated, hasPermission } = useAuth();
@@ -50,6 +51,7 @@ export default function App() {
       'forms':              'downloadable-forms',
       'publications':       'publications',
       'chatbot':            'chatbot',
+      'csm':                'csm',
       'categories':         'categories',
       'activity-logs':      'activity-logs',
       'users':              'user-management',
@@ -79,6 +81,7 @@ case "publications": return <PublicationsSection />;
       case "users":             return <UsersSection />;
 case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
       case "chatbot":           return <ChatbotSection />;
+      case "csm":               return <CSMSection />;
       default:                  return <DashboardOverview setActiveSection={setActiveSection} />;
     }
   };

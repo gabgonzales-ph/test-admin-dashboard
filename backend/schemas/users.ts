@@ -10,6 +10,7 @@ export const SECTION_KEYS = [
   'downloadable-forms',
   'publications',
   'chatbot',
+  'csm',
   'categories',
   'activity-logs',
   'user-management',

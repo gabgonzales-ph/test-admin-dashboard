@@ -38,6 +38,7 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   'downloadable-forms': 'Downloadable Forms',
   'publications':       'Publications',
   'chatbot':            'Chatbot',
+  'csm':                'Client Satisfaction',
   'categories':         'Categories',
   'activity-logs':      'Activity Logs',
   'user-management':    'User Management',

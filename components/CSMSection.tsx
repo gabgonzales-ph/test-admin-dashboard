@@ -1,0 +1,684 @@
+"use client";
+
+import { useEffect, useState, useCallback, useId } from "react";
+import { motion } from "framer-motion";
+import {
+  ClipboardCheck,
+  ThumbsUp,
+  Eye,
+  Users2,
+  Building2,
+  SlidersHorizontal,
+  X,
+  Download,
+} from "lucide-react";
+
+interface Office {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+interface GroupCount {
+  external: number;
+  internal: number;
+  total: number;
+}
+
+interface AgeRow extends GroupCount { bucket: string }
+interface SexRow extends GroupCount { sex: string }
+interface CustomerTypeRow extends GroupCount { client_type: string }
+interface CCRow { code: string; n: number }
+interface SQDRow {
+  dim: string;
+  strongly_agree: number;
+  agree: number;
+  neutral: number;
+  disagree: number;
+  strongly_disagree: number;
+  not_applicable: number;
+  total: number;
+  overall_rating: number | null;
+}
+interface ServiceRow {
+  service: string;
+  total_responses: number;
+  overall_rating: number | null;
+}
+
+interface CSMStats {
+  total_responses: number;
+  offices_reporting: number;
+  cc_awareness_pct: number | null;
+  overall_satisfaction_pct: number | null;
+  age: AgeRow[];
+  sex: SexRow[];
+  customer_type: CustomerTypeRow[];
+  cc1: CCRow[];
+  cc2: CCRow[];
+  cc3: CCRow[];
+  sqd: SQDRow[];
+  services: ServiceRow[];
+}
+
+const AGE_LABELS: Record<string, string> = {
+  "19_lower": "19 or lower",
+  "20_34": "20–34",
+  "35_49": "35–49",
+  "50_64": "50–64",
+  "65_higher": "65 or higher",
+  unspecified: "Did not specify",
+};
+
+const CC1_LABELS: Record<string, string> = {
+  "1": "Knew about it and saw this office's CC",
+  "2": "Knew about it but did not see this office's CC",
+  "3": "Learned of it only upon seeing this office's CC",
+  "4": "Did not know and did not see a CC",
+  no_answer: "No answer",
+};
+const CC2_LABELS: Record<string, string> = {
+  "1": "Easy to see",
+  "2": "Somewhat easy to see",
+  "3": "Difficult to see",
+  "4": "Not visible at all",
+  "5": "N/A",
+  no_answer: "No answer",
+};
+const CC3_LABELS: Record<string, string> = {
+  "1": "Helped very much",
+  "2": "Somewhat helped",
+  "3": "Did not help",
+  "4": "N/A",
+  no_answer: "No answer",
+};
+
+const SQD_LABELS: Record<string, string> = {
+  sqd0: "Overall Satisfaction",
+  sqd1: "Responsiveness",
+  sqd2: "Reliability",
+  sqd3: "Access and Facilities",
+  sqd4: "Communication",
+  sqd5: "Costs",
+  sqd6: "Integrity",
+  sqd7: "Assurance",
+  sqd8: "Outcome",
+};
+
+const SQD_COLUMNS: { key: keyof SQDRow; label: string }[] = [
+  { key: "strongly_agree", label: "Strongly Agree" },
+  { key: "agree", label: "Agree" },
+  { key: "neutral", label: "Neutral" },
+  { key: "disagree", label: "Disagree" },
+  { key: "strongly_disagree", label: "Strongly Disagree" },
+  { key: "not_applicable", label: "Not Applicable" },
+];
+
+const fmtPct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}%`);
+
+const ratingTone = (v: number | null) => {
+  if (v === null) return "text-slate-500 bg-slate-100 ring-slate-200";
+  if (v >= 80) return "text-emerald-700 bg-emerald-50 ring-emerald-200";
+  if (v >= 50) return "text-amber-700 bg-amber-50 ring-amber-200";
+  return "text-red-700 bg-red-50 ring-red-200";
+};
+
+const titleCase = (s: string) =>
+  s === "unspecified" ? "Did not specify" : s.charAt(0).toUpperCase() + s.slice(1);
+
+export default function CSMSection() {
+  const [offices, setOffices] = useState<Office[]>([]);
+  const [officeId, setOfficeId] = useState<string>("");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
+  const [stats, setStats] = useState<CSMStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/offices")
+      .then((r) => r.json())
+      .then((res) => setOffices(res.data ?? []))
+      .catch(() => setOffices([]));
+  }, []);
+
+  const fetchStats = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    const params = new URLSearchParams();
+    if (officeId) params.set("office_id", officeId);
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
+
+    try {
+      const res = await fetch(`/api/csm-response/stats?${params.toString()}`);
+      const json = await res.json();
+      setStats(json.data ?? null);
+    } catch {
+      setStats(null);
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [officeId, dateFrom, dateTo]);
+
+  useEffect(() => { fetchStats(); }, [fetchStats]);
+
+  const exportCsv = useCallback(async () => {
+    if (!officeId || exporting) return;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ office_id: officeId });
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
+      const res = await fetch(`/api/csm-response/export?${params.toString()}`);
+      if (!res.ok) throw new Error("CSV export failed");
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition");
+      const match = disposition?.match(/filename="([^"]+)"/);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = match?.[1] ?? "CSM_Tally_Sheet.csv";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
+    } catch {
+      setError(true);
+    } finally {
+      setExporting(false);
+    }
+  }, [officeId, dateFrom, dateTo, exporting]);
+
+  const hasFilters = Boolean(officeId || dateFrom || dateTo);
+  const resetFilters = () => {
+    setOfficeId("");
+    setDateFrom("");
+    setDateTo("");
+  };
+
+  const officeName = offices.find((o) => o.id === officeId)?.name;
+
+  return (
+    <div className="space-y-6">
+      {/* Header + filters */}
+      <div className="flex flex-col gap-4 pt-6 lg:flex-row lg:items-start lg:justify-between">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
+            Client Satisfaction Measurement
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            CSM response data analytics
+          </p>
+        </div>
+
+        <FilterBar
+          offices={offices}
+          officeId={officeId}
+          setOfficeId={setOfficeId}
+          dateFrom={dateFrom}
+          setDateFrom={setDateFrom}
+          dateTo={dateTo}
+          setDateTo={setDateTo}
+          hasFilters={hasFilters}
+          onReset={resetFilters}
+          onExport={exportCsv}
+          exporting={exporting}
+        />
+      </div>
+
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          Couldn't load CSM data. Check your connection and try again.
+        </div>
+      )}
+
+      {/* Stat cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          index={0}
+          icon={ClipboardCheck}
+          tone="emerald"
+          label="Total responses"
+          value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
+        />
+        <StatCard
+          index={1}
+          icon={ThumbsUp}
+          tone="sky"
+          label="Overall satisfaction"
+          value={loading ? null : fmtPct(stats?.overall_satisfaction_pct ?? null)}
+        />
+        <StatCard
+          index={2}
+          icon={Eye}
+          tone="amber"
+          label="CC awareness"
+          value={loading ? null : fmtPct(stats?.cc_awareness_pct ?? null)}
+        />
+        {/* <StatCard
+          index={3}
+          icon={Building2}
+          tone="violet"
+          label="Offices reporting"
+          value={loading ? null : (stats?.offices_reporting ?? 0).toLocaleString()}
+        /> */}
+      </div>
+
+      {/* Demographic profile */}
+      <Card title="Demographic Profile" icon={Users2}>
+        <div className="flex flex-col divide-y divide-slate-100">
+          <DemoTable
+            label="Age"
+            rows={(stats?.age ?? []).map((r) => [AGE_LABELS[r.bucket] ?? r.bucket, r.external, r.internal, r.total])}
+            loading={loading}
+          />
+          <DemoTable
+            label="Sex"
+            rows={(stats?.sex ?? []).map((r) => [titleCase(r.sex), r.external, r.internal, r.total])}
+            loading={loading}
+          />
+          <DemoTable
+            label="Customer type"
+            rows={(stats?.customer_type ?? []).map((r) => [titleCase(r.client_type), r.external, r.internal, r.total])}
+            loading={loading}
+          />
+        </div>
+      </Card>
+
+      {/* Citizen's Charter awareness */}
+      <Card title="Citizen's Charter" icon={Eye}>
+        <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
+          <CCTable heading="CC1. Awareness" rows={stats?.cc1 ?? []} labels={CC1_LABELS} loading={loading} />
+          <CCTable heading="CC2. Visibility" rows={stats?.cc2 ?? []} labels={CC2_LABELS} loading={loading} />
+          <CCTable heading="CC3. Helpfulness" rows={stats?.cc3 ?? []} labels={CC3_LABELS} loading={loading} />
+        </div>
+      </Card>
+
+      {/* SQD table */}
+      <Card title="Service Quality Dimensions" icon={ClipboardCheck}>
+        <div className="-mx-6 overflow-x-auto px-6">
+          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
+                  Dimension
+                </th>
+                {SQD_COLUMNS.map((c) => (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
+                  >
+                    {c.label}
+                  </th>
+                ))}
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
+                  Total
+                </th>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
+                  Rating
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonRows cols={9} rows={5} />
+              ) : (stats?.sqd ?? []).length === 0 ? (
+                <EmptyRow cols={9} label="No SQD data yet" />
+              ) : (
+                (stats?.sqd ?? []).map((r, idx) => (
+                  <tr key={r.dim} className={`group ${idx === 0 ? "bg-slate-50/70" : ""} hover:bg-slate-50`}>
+                    <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
+                      {SQD_LABELS[r.dim] ?? r.dim}
+                    </td>
+                    {SQD_COLUMNS.map((c) => (
+                      <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
+                        {r[c.key] as number}
+                      </td>
+                    ))}
+                    <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
+                      {r.total}
+                    </td>
+                    <td className="border-b border-slate-100 py-3 pl-3 text-right">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
+                        {fmtPct(r.overall_rating)}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {/* Services table */}
+      <Card title="Services Availed" icon={ClipboardCheck}>
+        <div className="-mx-6 overflow-x-auto px-6">
+          <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+            <colgroup>
+              <col />
+              <col className="w-28" />
+              <col className="w-24" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Service
+                </th>
+                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Responses
+                </th>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Rating
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonRows cols={3} rows={4} />
+              ) : (stats?.services ?? []).length === 0 ? (
+                <EmptyRow cols={3} label="No service data yet" />
+              ) : (
+                (stats?.services ?? []).map((r) => (
+                  <tr key={r.service} className="hover:bg-slate-50">
+                    <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
+                    <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
+                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
+                        {fmtPct(r.overall_rating)}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/* ---------- Filter bar ---------- */
+
+function FilterBar({
+  offices, officeId, setOfficeId, dateFrom, setDateFrom, dateTo, setDateTo, hasFilters, onReset, onExport, exporting,
+}: {
+  offices: Office[];
+  officeId: string;
+  setOfficeId: (v: string) => void;
+  dateFrom: string;
+  setDateFrom: (v: string) => void;
+  dateTo: string;
+  setDateTo: (v: string) => void;
+  hasFilters: boolean;
+  onReset: () => void;
+  onExport: () => void;
+  exporting: boolean;
+}) {
+  const officeLabelId = useId();
+  const fromLabelId = useId();
+  const toLabelId = useId();
+
+  return (
+    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+      <div className="mt-5 flex items-center gap-2 self-center pl-1 text-slate-400">
+
+                    {hasFilters && (
+        <button
+          type="button"
+          onClick={onReset}
+          className="flex items-center gap-1 self-center rounded-full px-1.5 py-0.5 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        >
+          <X className="h-5.5 w-3.5" />
+        </button>
+      )}
+
+      </div>
+
+
+
+      <div className="flex flex-col gap-1">
+        <label id={officeLabelId} htmlFor="csm-office" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+          Office
+        </label>
+        <select
+          id="csm-office"
+          aria-labelledby={officeLabelId}
+          value={officeId}
+          onChange={(e) => setOfficeId(e.target.value)}
+          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        >
+          <option value="">All offices</option>
+          {offices.map((o) => (
+            <option key={o.id} value={o.id}>{o.name}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label id={fromLabelId} htmlFor="csm-date-from" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+          From
+        </label>
+        <input
+          id="csm-date-from"
+          aria-labelledby={fromLabelId}
+          type="date"
+          value={dateFrom}
+          onChange={(e) => setDateFrom(e.target.value)}
+          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label id={toLabelId} htmlFor="csm-date-to" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+          To
+        </label>
+        <input
+          id="csm-date-to"
+          aria-labelledby={toLabelId}
+          type="date"
+          value={dateTo}
+          onChange={(e) => setDateTo(e.target.value)}
+          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        />
+      </div>
+
+
+
+      <button
+        type="button"
+        onClick={onExport}
+        disabled={!officeId || exporting}
+        title={!officeId ? "Select an office to export CSM data" : undefined}
+        className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+      >
+        <Download className="h-3.5 w-3.5" />
+        {exporting ? "Generating…" : "Export CSV"}
+      </button>
+    </div>
+  );
+}
+
+/* ---------- Stat card ---------- */
+
+const STAT_TONES: Record<string, string> = {
+  emerald: "bg-emerald-50 text-emerald-600",
+  sky: "bg-sky-50 text-sky-600",
+  amber: "bg-amber-50 text-amber-600",
+  violet: "bg-violet-50 text-violet-600",
+};
+
+function StatCard({
+  index, icon: Icon, tone, label, value,
+}: { index: number; icon: React.ElementType; tone: keyof typeof STAT_TONES; label: string; value: string | null }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: index * 0.05 }}
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+    >
+      <div className={`mb-3 inline-flex h-9 w-9 items-center justify-center rounded-xl ${STAT_TONES[tone]}`}>
+        <Icon className="h-4.5 w-4.5" />
+      </div>
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      {value === null ? (
+        <div className="mt-2 h-8 w-20 animate-pulse rounded-md bg-slate-100" />
+      ) : (
+        <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">{value}</p>
+      )}
+    </motion.div>
+  );
+}
+
+/* ---------- Card shell ---------- */
+
+function Card({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
+      className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+    >
+      <h3 className="mb-5 flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <Icon className="h-4 w-4 text-emerald-600" />
+        {title}
+      </h3>
+      {children}
+    </motion.div>
+  );
+}
+
+/* ---------- Demographic table ---------- */
+
+function DemoTable({
+  label, rows, loading,
+}: { label: string; rows: (string | number)[][]; loading: boolean }) {
+  const totalExt = rows.reduce((s, r) => s + (r[1] as number), 0);
+  const totalInt = rows.reduce((s, r) => s + (r[2] as number), 0);
+  const totalAll = rows.reduce((s, r) => s + (r[3] as number), 0);
+
+  return (
+    <div className="py-5 first:pt-0 last:pb-0">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      {loading ? (
+        <div className="space-y-2 py-1">
+          {[...Array(3)].map((_, i) => (
+            <div key={i} className="h-5 w-full animate-pulse rounded bg-slate-100" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="py-4 text-sm text-slate-400">No data</p>
+      ) : (
+        <table className="w-full table-fixed text-sm">
+          <colgroup>
+            <col className="w-[40%]" />
+            <col className="w-[20%]" />
+            <col className="w-[20%]" />
+            <col className="w-[20%]" />
+          </colgroup>
+          <thead>
+            <tr className="text-xs text-slate-400">
+              <th scope="col" className="pb-2 text-left font-medium">&nbsp;</th>
+              <th scope="col" className="pb-2 text-right font-medium">External</th>
+              <th scope="col" className="pb-2 text-right font-medium">Internal</th>
+              <th scope="col" className="pb-2 text-right font-medium">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="hover:bg-slate-50">
+                <td className="py-1.5 text-slate-700">{r[0]}</td>
+                <td className="py-1.5 text-right tabular-nums text-slate-600">{r[1]}</td>
+                <td className="py-1.5 text-right tabular-nums text-slate-600">{r[2]}</td>
+                <td className="py-1.5 text-right font-medium tabular-nums text-slate-900">{r[3]}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-slate-200">
+              <td className="py-1.5 font-semibold text-slate-900">Total</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalExt}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalInt}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalAll}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Citizen's Charter table ---------- */
+
+function CCTable({
+  heading, rows, labels, loading,
+}: { heading: string; rows: { code: string; n: number }[]; labels: Record<string, string>; loading: boolean }) {
+  const total = rows.reduce((sum, r) => sum + r.n, 0);
+  return (
+    <div className="px-0 py-4 first:pl-0 last:pr-0 md:px-5 md:py-0">
+      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</p>
+      {loading ? (
+        <div className="space-y-3 py-1">
+          {[...Array(3)].map((_, i) => (
+            <div key={i} className="h-6 w-full animate-pulse rounded bg-slate-100" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="py-4 text-sm text-slate-400">No data</p>
+      ) : (
+        <div className="space-y-2.5">
+          {rows.map((r) => {
+            const p = total === 0 ? 0 : (r.n / total) * 100;
+            return (
+              <div key={r.code}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs leading-tight text-slate-600">{labels[r.code] ?? r.code}</span>
+                  <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
+                    {r.n} <span className="font-normal text-slate-400">({p.toFixed(0)}%)</span>
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-full rounded-full bg-emerald-500" style={{ width: `${p}%` }} />
+                </div>
+              </div>
+            );
+          })}
+          <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5">
+            <span className="text-xs font-semibold text-slate-900">Total</span>
+            <span className="text-xs font-semibold tabular-nums text-slate-900">{total}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Shared table states ---------- */
+
+function SkeletonRows({ cols, rows }: { cols: number; rows: number }) {
+  return (
+    <>
+      {[...Array(rows)].map((_, i) => (
+        <tr key={i}>
+          {[...Array(cols)].map((_, j) => (
+            <td key={j} className="border-b border-slate-100 py-2.5 px-2">
+              <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
+  );
+}
+
+function EmptyRow({ cols, label }: { cols: number; label: string }) {
+  return (
+    <tr>
+      <td colSpan={cols} className="py-10 text-center text-sm text-slate-400">
+        {label}
+      </td>
+    </tr>
+  );
+}

@@ -36,7 +36,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           .from('media')
           .upload(filePath, buffer, {
             contentType: file.type,
-            cacheControl: '3600',
+            cacheControl: '31536000',
             upsert: false,
           })
 
@@ -45,12 +45,11 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           throw new Error(error.message)
         }
 
-        const expiresIn = 30 * 24 * 60 * 60
-        const { data: signedUrlData } = await authenticatedSupabase.storage
+        const { data: publicUrlData } = authenticatedSupabase.storage
           .from('media')
-          .createSignedUrl(data.path, expiresIn)
+          .getPublicUrl(data.path)
 
-        if (!signedUrlData) throw new Error('Failed to generate signed URL')
+        if (!publicUrlData) throw new Error('Failed to generate public URL')
 
         await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
           file_path: data.path,
@@ -58,7 +57,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         })
 
         return successResponse(
-          { path: data.path, url: signedUrlData.signedUrl, fileName },
+          { path: data.path, url: publicUrlData.publicUrl, fileName },
           'File uploaded successfully'
         )
       } catch (error) {
@@ -94,7 +93,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           .from('media')
           .upload(filePath, buffer, {
             contentType: file.type,
-            cacheControl: '3600',
+            cacheControl: '31536000',
             upsert: false,
           })
 
@@ -103,12 +102,11 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           throw new Error(error.message)
         }
 
-        const expiresIn = 30 * 24 * 60 * 60
-        const { data: signedUrlData } = await authenticatedSupabase.storage
+        const { data: publicUrlData } = authenticatedSupabase.storage
           .from('media')
-          .createSignedUrl(data.path, expiresIn)
+          .getPublicUrl(data.path)
 
-        if (!signedUrlData) throw new Error('Failed to generate signed URL')
+        if (!publicUrlData) throw new Error('Failed to generate public URL')
 
         await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
           file_path: data.path,
@@ -116,7 +114,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         })
 
         return successResponse(
-          { path: data.path, url: signedUrlData.signedUrl, fileName },
+          { path: data.path, url: publicUrlData.publicUrl, fileName },
           'File uploaded successfully'
         )
       } catch (error) {
@@ -172,7 +170,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           .from('documents')
           .upload(filePath, buffer, {
             contentType: file.type,
-            cacheControl: '3600',
+            cacheControl: '31536000',
             upsert: false,
           })
 
@@ -220,7 +218,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           .from('documents')
           .upload(filePath, buffer, {
             contentType: file.type,
-            cacheControl: '3600',
+            cacheControl: '31536000',
             upsert: false,
           })
 
@@ -277,7 +275,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
           .from('documents')
           .upload(filePath, buffer, {
             contentType: file.type,
-            cacheControl: '3600',
+            cacheControl: '31536000',
             upsert: false,
           })
 

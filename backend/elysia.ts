@@ -21,6 +21,8 @@ import { auditMiddleware } from './middleware/audit'
 import { authenticatedSupabase } from '@/backend/config/database'
 import { formsRoutes } from './routes/forms'
 import { uploadRoutes } from './routes/upload'
+import { csmStatsRoute } from './routes/csm'
+import { officesRoutes } from './routes/offices'
 
 // FIX #2 — jwt import removed from this file.
 // jwt is registered exclusively inside authMiddleware (middleware/auth.ts).
@@ -147,7 +149,10 @@ export const app = new Elysia()
       .use(auditLogRoutes)
       .use(chatRoutes)
       .use(formsRoutes)
-      .use(uploadRoutes)   
+      .use(uploadRoutes)
+      .use(csmStatsRoute)  // Add the CSM stats route here
+      .use(officesRoutes)  // Add the offices route here
+         
   })
   .use(staticPlugin({
     assets: 'public',
