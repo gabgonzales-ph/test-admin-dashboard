@@ -15,6 +15,19 @@ const csvRow = (values: unknown[]) => values.map(csvEscape).join(",");
 const pct = (value: number | null | undefined) => value == null || Number.isNaN(value) ? "0.0%" : `${value.toFixed(1)}%`;
 const pctOf = (value: number, denominator: number) => denominator === 0 ? "0.0%" : `${((value / denominator) * 100).toFixed(1)}%`;
 
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+// Formats a YYYY-MM-DD date string as "Month YYYY" for the CSV period line.
+const monthYear = (isoDate: string | undefined) => {
+  if (!isoDate) return null;
+  const [year, month] = isoDate.split("-");
+  const monthIndex = Number(month) - 1;
+  if (!year || Number.isNaN(monthIndex) || monthIndex < 0 || monthIndex > 11) return null;
+  return `${MONTH_NAMES[monthIndex]} ${year}`;
+};
+
 const CSV_AGE_LABELS: Record<string, string> = {
   "19_lower": "19 or lower", "20_34": "20–34", "35_49": "35–49",
   "50_64": "50–64", "65_higher": "65 or higher", unspecified: "Did not specify",
@@ -45,7 +58,12 @@ const buildCsmCsv = (officeName: string, dateFrom: string | undefined, dateTo: s
   const lines: string[] = [];
   const totalResponses = Number(stats?.total_responses ?? 0);
   lines.push(csvRow(["Name of Office", officeName]));
-  lines.push(csvRow(["Period", dateFrom || dateTo ? `${dateFrom || "start"} to ${dateTo || "end"}` : "All dates"]));
+  const periodFrom = monthYear(dateFrom);
+  const periodTo = monthYear(dateTo);
+  const period = periodFrom || periodTo
+    ? `${periodFrom ?? "start"} to ${periodTo ?? "end"}`
+    : "All dates";
+  lines.push(csvRow(["Period", period]));
   lines.push("");
 
   const addDemo = (title: string, rows: any[], label: (row: any) => string) => {
@@ -102,6 +120,28 @@ const buildCsmCsv = (officeName: string, dateFrom: string | undefined, dateTo: s
 };
 
 export const csmStatsRoute = new Elysia().get(
+  "/csm-response/date-range",
+  async ({ query, set }) => {
+    const { office_id } = query;
+
+    const { data, error } = await supabase.rpc("csm_response_date_range", {
+      p_office_id: office_id || null,
+    });
+
+    if (error) {
+      set.status = 500;
+      return errorResponse("CSM_DATE_RANGE_FAILED", error.message);
+    }
+
+    return successResponse(data);
+  },
+  {
+    query: t.Object({
+      office_id: t.Optional(t.String({ format: "uuid" })),
+    }),
+  }
+)
+  .get(
   "/csm-response/stats",
   async ({ query, set }) => {
     const { office_id, date_from, date_to } = query;
@@ -140,16 +180,35 @@ export const csmStatsRoute = new Elysia().get(
       set.status = 404;
       return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
     }
+
+    // When the caller doesn't supply dates (e.g. hitting this route directly
+    // rather than through the dashboard), default to the office's own
+    // first -> latest response range so filtering and the CSV's "Period"
+    // line stay consistent with the dashboard's default behavior.
+    let effectiveDateFrom = date_from;
+    let effectiveDateTo = date_to;
+    if (!effectiveDateFrom && !effectiveDateTo) {
+      const { data: range, error: rangeError } = await supabase.rpc("csm_response_date_range", {
+        p_office_id: office_id,
+      });
+      if (rangeError) {
+        set.status = 500;
+        return errorResponse("CSM_EXPORT_FAILED", rangeError.message);
+      }
+      effectiveDateFrom = range?.date_from ?? undefined;
+      effectiveDateTo = range?.date_to ?? undefined;
+    }
+
     const { data, error } = await supabase.rpc("csm_response_stats", {
-      p_office_id: office_id, p_date_from: date_from || null, p_date_to: date_to || null,
+      p_office_id: office_id, p_date_from: effectiveDateFrom || null, p_date_to: effectiveDateTo || null,
     });
     if (error) {
       set.status = 500;
       return errorResponse("CSM_EXPORT_FAILED", error.message);
     }
-    const csv = buildCsmCsv(office.name, date_from, date_to, data);
+    const csv = buildCsmCsv(office.name, effectiveDateFrom, effectiveDateTo, data);
     const safeOfficeName = office.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "Office";
-    const period = date_from || date_to ? `_${date_from || "start"}_${date_to || "end"}` : "";
+    const period = effectiveDateFrom || effectiveDateTo ? `_${effectiveDateFrom || "start"}_${effectiveDateTo || "end"}` : "";
     set.headers["Content-Type"] = "text/csv; charset=utf-8";
     set.headers["Content-Disposition"] = `attachment; filename="CSM_Tally_Sheet_${safeOfficeName}${period}.csv"`;
     set.headers["Cache-Control"] = "no-store";
