@@ -25,10 +25,10 @@ import { apiUpload } from '@/hooks/apiRequest'
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const CATEGORIES: { id: TransparencyCategory; label: string; icon: React.ElementType }[] = [
+    { id: 'full-disclosure', label: 'Full Disclosure',   icon: BookOpen   },
+      { id: 'bids-awards',     label: 'Bids & Awards',     icon: Gavel      },
+        { id: 'executive-order', label: 'Executive Orders',  icon: Briefcase  },
   { id: 'city-ordinance-&-resolution',  label: 'City Ordinances & Resolutions',  icon: Scale      },
-  { id: 'executive-order', label: 'Executive Orders',  icon: Briefcase  },
-  { id: 'bids-awards',     label: 'Bids & Awards',     icon: Gavel      },
-  { id: 'full-disclosure', label: 'Full Disclosure',   icon: BookOpen   },
   // { id: 'financial-aid',   label: 'Financial Aid',     icon: HandCoins  }, *temporarily closed 
 ]
 
@@ -75,7 +75,7 @@ export default function TransparencySection() {
   const [viewMode, setViewMode] = useState<'active' | 'archives'>('active')
 
   // ── Filters
-  const [activeCategory, setActiveCategory] = useState<TransparencyCategory>('city-ordinance-&-resolution')
+  const [activeCategory, setActiveCategory] = useState<TransparencyCategory>('full-disclosure')
   const [filterStatus,   setFilterStatus]   = useState<'all' | TransparencyStatus>('all')
   const [filterYear,     setFilterYear]     = useState('')
   const [filterMonth,    setFilterMonth]    = useState('')

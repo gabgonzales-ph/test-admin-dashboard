@@ -55,14 +55,14 @@ user: {
     },
   },
 
-  rateLimit: {
-    enabled: true,
-    window: 60,
-    max: 10,
-    customRules: {
-      '/sign-in/username': { window: 60 * 5, max: 10 },
-    },
+rateLimit: {
+  enabled: true,
+  window: 60,        // resets every 60s
+  max: 100,           // generous — a refresh burns ~10, this survives ~10 refreshes/minute per key
+  customRules: {
+    '/sign-in/username': { window: 60 * 5, max: 10 }, // untouched — login stays strict
   },
+},
 
   plugins: [
     username({
