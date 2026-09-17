@@ -99,23 +99,36 @@ const buildCsmCsv = (officeName: string, dateFrom: string | undefined, dateTo: s
   addCC("CC2. If aware of the CC, would you say that this office’s CC was…", stats?.cc2 ?? [], CSV_CC2_LABELS);
   addCC("CC3. If aware of the CC, how much did the CC help you in your transaction?", stats?.cc3 ?? [], CSV_CC3_LABELS);
 
-  lines.push(csvRow(["Service Quality Dimensions"]));
+  lines.push(csvRow(["Overall Satisfaction"]));
   lines.push(csvRow(["Service Quality Dimension", "Strongly Agree", "Agree", "Neither Agree nor Disagree", "Disagree", "Strongly Disagree", "N/A", "Total Responses", "Overall (%)"]));
-  for (const row of stats?.sqd ?? []) {
-    lines.push(csvRow([CSV_SQD_LABELS[row.dim] ?? row.dim, Number(row.strongly_agree ?? 0), Number(row.agree ?? 0), Number(row.neutral ?? 0), Number(row.disagree ?? 0), Number(row.strongly_disagree ?? 0), Number(row.not_applicable ?? 0), Number(row.total ?? 0), pct(row.overall_rating)]));
+  const sqd0Row = (stats?.sqd ?? []).find((row: any) => row.dim === "sqd0");
+  if (sqd0Row) {
+    lines.push(csvRow([CSV_SQD_LABELS[sqd0Row.dim] ?? sqd0Row.dim, Number(sqd0Row.strongly_agree ?? 0), Number(sqd0Row.agree ?? 0), Number(sqd0Row.neutral ?? 0), Number(sqd0Row.disagree ?? 0), Number(sqd0Row.strongly_disagree ?? 0), Number(sqd0Row.not_applicable ?? 0), Number(sqd0Row.total ?? 0), pct(sqd0Row.overall_rating)]));
   }
+  lines.push(csvRow(["Total Overall Score of SQD0", pct(stats?.overall_satisfaction_pct ?? null)]));
   lines.push("");
 
+  lines.push(csvRow(["Service Quality Dimensions"]));
+  lines.push(csvRow(["Service Quality Dimension", "Strongly Agree", "Agree", "Neither Agree nor Disagree", "Disagree", "Strongly Disagree", "N/A", "Total Responses", "Overall (%)"]));
+  for (const row of (stats?.sqd ?? []).filter((r: any) => r.dim !== "sqd0")) {
+    lines.push(csvRow([CSV_SQD_LABELS[row.dim] ?? row.dim, Number(row.strongly_agree ?? 0), Number(row.agree ?? 0), Number(row.neutral ?? 0), Number(row.disagree ?? 0), Number(row.strongly_disagree ?? 0), Number(row.not_applicable ?? 0), Number(row.total ?? 0), pct(row.overall_rating)]));
+  }
+  lines.push(csvRow(["Total Overall Score of SQD1-8", pct(stats?.sqd1_8_overall_score ?? null)]));
+  lines.push("");
 
   lines.push(csvRow(["Services", "Overall Rating"]));
   let ratingWeightedSum = 0, ratingResponseTotal = 0;
   for (const row of stats?.services ?? []) {
     const rating = row.overall_rating == null ? null : Number(row.overall_rating);
-    const responseCount = Number(row.total_responses ?? 0);
-    if (rating != null && responseCount > 0) { ratingWeightedSum += rating * responseCount; ratingResponseTotal += responseCount; }
+    const eligible = row.eligible_responses == null ? null : Number(row.eligible_responses);
+    if (rating != null && eligible != null && eligible > 0) {
+      ratingWeightedSum += rating * eligible;
+      ratingResponseTotal += eligible;
+    }
     lines.push(csvRow([row.service ?? "", pct(rating)]));
   }
   lines.push(csvRow(["TOTAL", pct(ratingResponseTotal ? ratingWeightedSum / ratingResponseTotal : null)]));
+
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 };
 

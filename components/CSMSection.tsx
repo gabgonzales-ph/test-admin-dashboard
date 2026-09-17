@@ -45,6 +45,7 @@ interface SQDRow {
 interface ServiceRow {
   service: string;
   total_responses: number;
+  eligible_responses?: number;
   overall_rating: number | null;
 }
 
@@ -60,7 +61,10 @@ interface CSMStats {
   cc2: CCRow[];
   cc3: CCRow[];
   sqd: SQDRow[];
+  sqd1_8_overall_score: number | null
   services: ServiceRow[];
+  total_overall_rating: number | null;
+  total_eligible_responses: number;
 }
 
 const AGE_LABELS: Record<string, string> = {
@@ -246,7 +250,7 @@ export default function CSMSection() {
             Client Satisfaction Measurement
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            CSM response data analytics
+            CSM Response Data Analytics
           </p>
         </div>
 
@@ -272,28 +276,31 @@ export default function CSMSection() {
       )}
 
       {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard
-          index={0}
-          icon={ClipboardCheck}
-          tone="emerald"
-          label="Total responses"
-          value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
-        />
-        <StatCard
-          index={1}
-          icon={ThumbsUp}
-          tone="sky"
-          label="Overall satisfaction"
-          value={loading ? null : fmtPct(stats?.overall_satisfaction_pct ?? null)}
-        />
-        <StatCard
-          index={2}
-          icon={Eye}
-          tone="amber"
-          label="CC awareness"
-          value={loading ? null : fmtPct(stats?.cc_awareness_pct ?? null)}
-        />
+<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  <StatCard
+    index={0}
+    icon={ClipboardCheck}
+    tone="emerald"
+    label="Total responses"
+    value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
+    
+  />
+    <StatCard
+    index={2}
+    icon={ThumbsUp}
+    tone="amber"
+    label="Overall Satisfaction (SQD0)"
+    value={loading ? null : fmtPct(stats?.overall_satisfaction_pct ?? null)}
+  />
+  <StatCard
+    index={1}
+    icon={ClipboardCheck}
+    tone="sky"
+    label="Total overall score (SQD1-8)"
+    value={loading ? null : fmtPct(stats?.sqd1_8_overall_score ?? null)}
+  />
+
+
         {/* <StatCard
           index={3}
           icon={Building2}
@@ -333,63 +340,140 @@ export default function CSMSection() {
         </div>
       </Card>
 
-      {/* SQD table */}
-      <Card title="Service Quality Dimensions" icon={ClipboardCheck}>
-        <div className="-mx-6 overflow-x-auto px-6">
-          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
-            <thead>
-              <tr>
-                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
-                  Dimension
-                </th>
+{/* Overall Satisfaction (SQD0) */}
+<Card title="Service Quality Dimension 0" icon={ClipboardCheck}>
+  <div className="-mx-6 overflow-x-auto px-6">
+    <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+      <thead>
+        <tr>
+          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
+            Dimension
+          </th>
+          {SQD_COLUMNS.map((c) => (
+            <th
+              key={c.key}
+              scope="col"
+              className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
+            >
+              {c.label}
+            </th>
+          ))}
+          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
+            Total
+          </th>
+          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
+            Rating
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {loading ? (
+          <SkeletonRows cols={9} rows={1} />
+        ) : !stats?.sqd?.find((r) => r.dim === "sqd0") ? (
+          <EmptyRow cols={9} label="No data yet" />
+        ) : (
+          (() => {
+            const r = stats.sqd.find((row) => row.dim === "sqd0")!;
+            return (
+              <tr className="bg-slate-50/70">
+                <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
+                  {SQD_LABELS[r.dim] ?? r.dim}
+                </td>
                 {SQD_COLUMNS.map((c) => (
-                  <th
-                    key={c.key}
-                    scope="col"
-                    className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
-                  >
-                    {c.label}
-                  </th>
+                  <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
+                    {r[c.key] as number}
+                  </td>
                 ))}
-                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
-                  Total
-                </th>
-                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
-                  Rating
-                </th>
+                <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
+                  {r.total}
+                </td>
+                <td className="border-b border-slate-100 py-3 pl-3 text-right">
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
+                    {fmtPct(r.overall_rating)}
+                  </span>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <SkeletonRows cols={9} rows={5} />
-              ) : (stats?.sqd ?? []).length === 0 ? (
-                <EmptyRow cols={9} label="No SQD data yet" />
-              ) : (
-                (stats?.sqd ?? []).map((r, idx) => (
-                  <tr key={r.dim} className={`group ${idx === 0 ? "bg-slate-50/70" : ""} hover:bg-slate-50`}>
-                    <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
-                      {SQD_LABELS[r.dim] ?? r.dim}
-                    </td>
-                    {SQD_COLUMNS.map((c) => (
-                      <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
-                        {r[c.key] as number}
-                      </td>
-                    ))}
-                    <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
-                      {r.total}
-                    </td>
-                    <td className="border-b border-slate-100 py-3 pl-3 text-right">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
-                        {fmtPct(r.overall_rating)}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+            );
+          })()
+        )}
+      </tbody>
+    </table>
+  </div>
+</Card>
+
+{/* SQD1-8 */}
+<Card title="Service Quality Dimensions 1-8" icon={ClipboardCheck}>
+  <div className="-mx-6 overflow-x-auto px-6">
+    <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+      <thead>
+        <tr>
+          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
+            Dimension
+          </th>
+          {SQD_COLUMNS.map((c) => (
+            <th
+              key={c.key}
+              scope="col"
+              className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
+            >
+              {c.label}
+            </th>
+          ))}
+          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
+            Total
+          </th>
+          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
+            Rating
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {loading ? (
+          <SkeletonRows cols={9} rows={4} />
+        ) : (stats?.sqd ?? []).filter((r) => r.dim !== "sqd0").length === 0 ? (
+          <EmptyRow cols={9} label="No SQD data yet" />
+        ) : (
+          (stats?.sqd ?? [])
+            .filter((r) => r.dim !== "sqd0")
+            .map((r) => (
+              <tr key={r.dim} className="group hover:bg-slate-50">
+                <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
+                  {SQD_LABELS[r.dim] ?? r.dim}
+                </td>
+                {SQD_COLUMNS.map((c) => (
+                  <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
+                    {r[c.key] as number}
+                  </td>
+                ))}
+                <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
+                  {r.total}
+                </td>
+                <td className="border-b border-slate-100 py-3 pl-3 text-right">
+                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
+                    {fmtPct(r.overall_rating)}
+                  </span>
+                </td>
+              </tr>
+            ))
+        )}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td className="border-t-2 border-slate-300 py-3 pr-6 font-semibold text-slate-900" colSpan={SQD_COLUMNS.length + 2}>
+            Total Overall Score
+          </td>
+          <td className="border-t-2 border-slate-300 py-3 pl-3 text-right">
+            {loading ? null : (
+              <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.sqd1_8_overall_score ?? null)}`}>
+                {fmtPct(stats?.sqd1_8_overall_score ?? null)}
+              </span>
+            )}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</Card>
 
       {/* Services table */}
       <Card title="Services Availed" icon={ClipboardCheck}>
@@ -432,6 +516,23 @@ export default function CSMSection() {
                 ))
               )}
             </tbody>
+            <tfoot>
+  <tr>
+    <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">
+      Total Overall Rating
+    </td>
+    <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right tabular-nums font-semibold text-slate-700">
+      {loading ? "" : stats?.total_eligible_responses ?? 0}
+    </td>
+    <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
+      {loading ? null : (
+        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.total_overall_rating ?? null)}`}>
+          {fmtPct(stats?.total_overall_rating ?? null)}
+        </span>
+      )}
+    </td>
+  </tr>
+</tfoot>
           </table>
         </div>
       </Card>
