@@ -1,10 +1,6 @@
-// Addition to src/backend/routes/csm.ts (or wherever the csm_response routes live)
-// GET /api/csm-response/stats?office_id=<uuid>&date_from=YYYY-MM-DD&date_to=YYYY-MM-DD
-
 import { Elysia, t } from "elysia";
 import { supabase } from "@/backend/config/database";
 import { successResponse, errorResponse } from "@/backend/utils/response";
-
 
 const csvEscape = (value: unknown) => {
   const text = value == null ? "" : String(value);
@@ -12,8 +8,26 @@ const csvEscape = (value: unknown) => {
 };
 
 const csvRow = (values: unknown[]) => values.map(csvEscape).join(",");
-const pct = (value: number | null | undefined) => value == null || Number.isNaN(value) ? "0.0%" : `${value.toFixed(1)}%`;
-const pctOf = (value: number, denominator: number) => denominator === 0 ? "0.0%" : `${((value / denominator) * 100).toFixed(1)}%`;
+const pct2 = (value: number | null | undefined) =>
+  value == null || Number.isNaN(value) ? "0.00%" : `${value.toFixed(2)}%`;
+
+// Returns 2-decimal percentages that always sum to exactly 100.00%
+// (or all "0.00%" when there are no responses).
+const distributePct = (counts: number[]): string[] => {
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (total === 0) return counts.map(() => "0.00%");
+
+  const raw = counts.map((c) => (c / total) * 10000);
+  const base = raw.map(Math.floor);
+  let leftover = 10000 - base.reduce((a, b) => a + b, 0);
+
+  raw
+    .map((r, i) => ({ i, frac: r - base[i] }))
+    .sort((a, b) => b.frac - a.frac)
+    .forEach(({ i }) => { if (leftover-- > 0) base[i] += 1; });
+
+  return base.map((bp) => `${(bp / 100).toFixed(2)}%`);
+};
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -52,11 +66,29 @@ const CSV_SQD_LABELS: Record<string, string> = {
   sqd3: "Access and Facilities", sqd4: "Communication", sqd5: "Costs",
   sqd6: "Integrity", sqd7: "Assurance", sqd8: "Outcome",
 };
-const csvTitleCase = (value: string) => value === "unspecified" ? "Did not specify" : value.charAt(0).toUpperCase() + value.slice(1);
+const csvTitleCase = (value: string) =>
+  value === "unspecified" ? "Did not specify" : value.charAt(0).toUpperCase() + value.slice(1);
 
-const buildCsmCsv = (officeName: string, dateFrom: string | undefined, dateTo: string | undefined, stats: any) => {
+const SQD_HEADER = [
+  "Service Quality Dimension", "Strongly Agree", "Agree", "Neither Agree nor Disagree",
+  "Disagree", "Strongly Disagree", "N/A", "Total Responses", "Overall (%)",
+];
+
+const sqdRowValues = (row: any) => [
+  CSV_SQD_LABELS[row.dim] ?? row.dim,
+  Number(row.strongly_agree ?? 0), Number(row.agree ?? 0), Number(row.neutral ?? 0),
+  Number(row.disagree ?? 0), Number(row.strongly_disagree ?? 0), Number(row.not_applicable ?? 0),
+  Number(row.total ?? 0), pct2(row.overall_rating),
+];
+
+const buildCsmCsv = (
+  officeName: string,
+  dateFrom: string | undefined,
+  dateTo: string | undefined,
+  stats: any,
+) => {
   const lines: string[] = [];
-  const totalResponses = Number(stats?.total_responses ?? 0);
+
   lines.push(csvRow(["Name of Office", officeName]));
   const periodFrom = monthYear(dateFrom);
   const periodTo = monthYear(dateTo);
@@ -66,68 +98,85 @@ const buildCsmCsv = (officeName: string, dateFrom: string | undefined, dateTo: s
   lines.push(csvRow(["Period", period]));
   lines.push("");
 
+  // ---------- Demographic profiles ----------
   const addDemo = (title: string, rows: any[], label: (row: any) => string) => {
+    lines.push(csvRow([title, "External (No. of Responses)", "Internal (No. of Responses)", "Total", "Overall (%)"]));
 
-    lines.push(csvRow([title, "External (% of Responses Received)", "Internal (% of Responses Received)", "Total", "Overall (%)"]));
-    let externalTotal = 0, internalTotal = 0, total = 0;
-    for (const row of rows) {
-      const external = Number(row.external ?? 0), internal = Number(row.internal ?? 0), rowTotal = Number(row.total ?? external + internal);
-      externalTotal += external; internalTotal += internal; total += rowTotal;
-      lines.push(csvRow([label(row), pctOf(external, totalResponses), pctOf(internal, totalResponses), rowTotal, pctOf(rowTotal, totalResponses)]));
-    }
-    lines.push(csvRow(["TOTAL", pctOf(externalTotal, totalResponses), pctOf(internalTotal, totalResponses), total, pctOf(total, totalResponses)]));
+    const counts = rows.map((row) => {
+      const external = Number(row.external ?? 0);
+      const internal = Number(row.internal ?? 0);
+      return { row, external, internal, total: Number(row.total ?? external + internal) };
+    });
+    const pcts = distributePct(counts.map((c) => c.total));
+
+    counts.forEach((c, i) => {
+      lines.push(csvRow([label(c.row), c.external, c.internal, c.total, pcts[i]]));
+    });
+
+    const externalTotal = counts.reduce((s, c) => s + c.external, 0);
+    const internalTotal = counts.reduce((s, c) => s + c.internal, 0);
+    const total = counts.reduce((s, c) => s + c.total, 0);
+    lines.push(csvRow(["TOTAL", externalTotal, internalTotal, total, total === 0 ? "0.00%" : "100.00%"]));
     lines.push("");
   };
 
   lines.push(csvRow(["Demographic Profiles"]));
-  addDemo("Age", stats?.age ?? [], row => CSV_AGE_LABELS[row.bucket] ?? row.bucket);
-  addDemo("Sex", stats?.sex ?? [], row => csvTitleCase(row.sex));
-  addDemo("Customer Type", stats?.customer_type ?? [], row => csvTitleCase(row.client_type));
+  addDemo("Age", stats?.age ?? [], (row) => CSV_AGE_LABELS[row.bucket] ?? row.bucket);
+  addDemo("Sex", stats?.sex ?? [], (row) => csvTitleCase(row.sex));
+  addDemo("Customer Type", stats?.customer_type ?? [], (row) => csvTitleCase(row.client_type));
 
+  // ---------- Citizen's Charter ----------
   const addCC = (heading: string, rows: any[], labels: Record<string, string>) => {
     lines.push(csvRow([heading]));
     lines.push(csvRow(["Response", "Number of Responses Received", "Percentage (Total per CC Question)"]));
-    const total = rows.reduce((sum, row) => sum + Number(row.n ?? 0), 0);
-    for (const row of rows) {
-      const count = Number(row.n ?? 0);
-      lines.push(csvRow([labels[row.code] ?? row.code, count, pctOf(count, total)]));
-    }
-    lines.push(csvRow(["TOTAL", total, total === 0 ? "0.0%" : "100.0%"]));
+
+    const counts = rows.map((row) => Number(row.n ?? 0));
+    const total = counts.reduce((s, c) => s + c, 0);
+    const pcts = distributePct(counts);
+
+    rows.forEach((row, i) => {
+      lines.push(csvRow([labels[row.code] ?? row.code, counts[i], pcts[i]]));
+    });
+    lines.push(csvRow(["TOTAL", total, total === 0 ? "0.00%" : "100.00%"]));
     lines.push("");
   };
   addCC("CC1. Which of the following describes your awareness of the Citizen’s Charter (CC)?", stats?.cc1 ?? [], CSV_CC1_LABELS);
   addCC("CC2. If aware of the CC, would you say that this office’s CC was…", stats?.cc2 ?? [], CSV_CC2_LABELS);
   addCC("CC3. If aware of the CC, how much did the CC help you in your transaction?", stats?.cc3 ?? [], CSV_CC3_LABELS);
 
+  // ---------- SQD0 ----------
   lines.push(csvRow(["Overall Satisfaction"]));
-  lines.push(csvRow(["Service Quality Dimension", "Strongly Agree", "Agree", "Neither Agree nor Disagree", "Disagree", "Strongly Disagree", "N/A", "Total Responses", "Overall (%)"]));
+  lines.push(csvRow(SQD_HEADER));
   const sqd0Row = (stats?.sqd ?? []).find((row: any) => row.dim === "sqd0");
-  if (sqd0Row) {
-    lines.push(csvRow([CSV_SQD_LABELS[sqd0Row.dim] ?? sqd0Row.dim, Number(sqd0Row.strongly_agree ?? 0), Number(sqd0Row.agree ?? 0), Number(sqd0Row.neutral ?? 0), Number(sqd0Row.disagree ?? 0), Number(sqd0Row.strongly_disagree ?? 0), Number(sqd0Row.not_applicable ?? 0), Number(sqd0Row.total ?? 0), pct(sqd0Row.overall_rating)]));
-  }
-  lines.push(csvRow(["Total Overall Score of SQD0", pct(stats?.overall_satisfaction_pct ?? null)]));
+  if (sqd0Row) lines.push(csvRow(sqdRowValues(sqd0Row)));
+
   lines.push("");
 
+  // ---------- SQD1-8 ----------
   lines.push(csvRow(["Service Quality Dimensions"]));
-  lines.push(csvRow(["Service Quality Dimension", "Strongly Agree", "Agree", "Neither Agree nor Disagree", "Disagree", "Strongly Disagree", "N/A", "Total Responses", "Overall (%)"]));
-  for (const row of (stats?.sqd ?? []).filter((r: any) => r.dim !== "sqd0")) {
-    lines.push(csvRow([CSV_SQD_LABELS[row.dim] ?? row.dim, Number(row.strongly_agree ?? 0), Number(row.agree ?? 0), Number(row.neutral ?? 0), Number(row.disagree ?? 0), Number(row.strongly_disagree ?? 0), Number(row.not_applicable ?? 0), Number(row.total ?? 0), pct(row.overall_rating)]));
-  }
-  lines.push(csvRow(["Total Overall Score of SQD1-8", pct(stats?.sqd1_8_overall_score ?? null)]));
+  lines.push(csvRow(SQD_HEADER));
+  const sqd18 = (stats?.sqd ?? []).filter((r: any) => r.dim !== "sqd0");
+  for (const row of sqd18) lines.push(csvRow(sqdRowValues(row)));
+  const sum = (k: string) => sqd18.reduce((s: number, r: any) => s + Number(r[k] ?? 0), 0);
+  lines.push(csvRow([
+    "Total Overall Score of SQD1-8",
+    sum("strongly_agree"), sum("agree"), sum("neutral"),
+    sum("disagree"), sum("strongly_disagree"), sum("not_applicable"),
+    sum("total"), pct2(stats?.sqd1_8_overall_score ?? null),
+  ]));
   lines.push("");
 
-  lines.push(csvRow(["Services", "Overall Rating"]));
-  let ratingWeightedSum = 0, ratingResponseTotal = 0;
-  for (const row of stats?.services ?? []) {
-    const rating = row.overall_rating == null ? null : Number(row.overall_rating);
-    const eligible = row.eligible_responses == null ? null : Number(row.eligible_responses);
-    if (rating != null && eligible != null && eligible > 0) {
-      ratingWeightedSum += rating * eligible;
-      ratingResponseTotal += eligible;
-    }
-    lines.push(csvRow([row.service ?? "", pct(rating)]));
-  }
-  lines.push(csvRow(["TOTAL", pct(ratingResponseTotal ? ratingWeightedSum / ratingResponseTotal : null)]));
+  // ---------- Services ----------
+  const services = stats?.services ?? [];
+  const svcCounts = services.map((row: any) => Number(row.total_responses ?? 0));
+  const svcTotal = svcCounts.reduce((s: number, c: number) => s + c, 0);
+  const svcPcts = distributePct(svcCounts);
+
+  lines.push(csvRow(["Services", "Times Availed", "Overall (%)"]));
+  services.forEach((row: any, i: number) => {
+    lines.push(csvRow([row.service ?? "", svcCounts[i], svcPcts[i]]));
+  });
+  lines.push(csvRow(["TOTAL", svcTotal, svcTotal === 0 ? "0.00%" : "100.00%"]));
 
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 };

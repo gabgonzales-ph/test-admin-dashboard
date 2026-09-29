@@ -45,8 +45,7 @@ interface SQDRow {
 interface ServiceRow {
   service: string;
   total_responses: number;
-  eligible_responses?: number;
-  overall_rating: number | null;
+
 }
 
 interface CSMStats {
@@ -63,8 +62,7 @@ interface CSMStats {
   sqd: SQDRow[];
   sqd1_8_overall_score: number | null
   services: ServiceRow[];
-  total_overall_rating: number | null;
-  total_eligible_responses: number;
+
 }
 
 const AGE_LABELS: Record<string, string> = {
@@ -112,15 +110,16 @@ const SQD_LABELS: Record<string, string> = {
 };
 
 const SQD_COLUMNS: { key: keyof SQDRow; label: string }[] = [
-  { key: "strongly_agree", label: "Strongly Agree" },
-  { key: "agree", label: "Agree" },
-  { key: "neutral", label: "Neutral" },
-  { key: "disagree", label: "Disagree" },
-  { key: "strongly_disagree", label: "Strongly Disagree" },
-  { key: "not_applicable", label: "Not Applicable" },
+  { key: "strongly_agree", label: "STRONGLY AGREE" },
+  { key: "agree", label: "AGREE" },
+  { key: "neutral", label: "NEUTRAL" },
+  { key: "disagree", label: "DISAGREE" },
+  { key: "strongly_disagree", label: "STRONGLY DISAGREE" },
+  { key: "not_applicable", label: "NOT APPLICABLE" },
 ];
 
 const fmtPct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}%`);
+const fmtPct2 = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)}%`);
 
 const ratingTone = (v: number | null) => {
   if (v === null) return "text-slate-500 bg-slate-100 ring-slate-200";
@@ -241,6 +240,16 @@ export default function CSMSection() {
 
   const officeName = offices.find((o) => o.id === officeId)?.name;
 
+  /*SQD1-8 table Computations*/
+  const sqd18Rows = (stats?.sqd ?? []).filter((r) => r.dim !== "sqd0");
+const sqd18Sum = (key: (typeof SQD_COLUMNS)[number]["key"] | "total") =>
+  sqd18Rows.reduce((s, r) => s + (Number(r[key]) || 0), 0);
+
+  /*Services table Computations*/
+const services = stats?.services ?? [];
+const svcTotal = services.reduce((s, r) => s + Number(r.total_responses ?? 0), 0);
+const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
+
   return (
     <div className="space-y-6">
       {/* Header + filters */}
@@ -347,7 +356,7 @@ export default function CSMSection() {
       <thead>
         <tr>
           <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
-            Dimension
+            DIMENSION
           </th>
           {SQD_COLUMNS.map((c) => (
             <th
@@ -359,10 +368,10 @@ export default function CSMSection() {
             </th>
           ))}
           <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
-            Total
+            TOTAL
           </th>
           <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
-            Rating
+            OVERALL (%)
           </th>
         </tr>
       </thead>
@@ -408,7 +417,7 @@ export default function CSMSection() {
       <thead>
         <tr>
           <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
-            Dimension
+            DIMENSION
           </th>
           {SQD_COLUMNS.map((c) => (
             <th
@@ -420,10 +429,10 @@ export default function CSMSection() {
             </th>
           ))}
           <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
-            Total
+            TOTAL
           </th>
           <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
-            Rating
+            OVERALL (%)
           </th>
         </tr>
       </thead>
@@ -457,20 +466,28 @@ export default function CSMSection() {
             ))
         )}
       </tbody>
-      <tfoot>
-        <tr>
-          <td className="border-t-2 border-slate-300 py-3 pr-6 font-semibold text-slate-900" colSpan={SQD_COLUMNS.length + 2}>
-            Total Overall Score
-          </td>
-          <td className="border-t-2 border-slate-300 py-3 pl-3 text-right">
-            {loading ? null : (
-              <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.sqd1_8_overall_score ?? null)}`}>
-                {fmtPct(stats?.sqd1_8_overall_score ?? null)}
-              </span>
-            )}
-          </td>
-        </tr>
-      </tfoot>
+<tfoot>
+  <tr>
+    <td className="border-t-2 border-slate-300 py-3 pr-6 font-semibold text-slate-900">
+      TOTAL OVERALL SCORE
+    </td>
+    {SQD_COLUMNS.map((c) => (
+      <td key={c.key} className="border-t-2 border-slate-300 px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
+        {loading ? null : sqd18Sum(c.key)}
+      </td>
+    ))}
+    <td className="border-t-2 border-slate-300 px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
+      {loading ? null : sqd18Sum("total")}
+    </td>
+    <td className="border-t-2 border-slate-300 py-3 pl-3 text-right">
+      {loading ? null : (
+        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.sqd1_8_overall_score ?? null)}`}>
+          {fmtPct2(stats?.sqd1_8_overall_score ?? null)}
+        </span>
+      )}
+    </td>
+  </tr>
+</tfoot>
     </table>
   </div>
 </Card>
@@ -481,58 +498,42 @@ export default function CSMSection() {
           <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
             <colgroup>
               <col />
-              <col className="w-28" />
-              <col className="w-24" />
+              <col className="w-32" />
+              <col className="w-32" />
             </colgroup>
             <thead>
               <tr>
-                <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Service
-                </th>
-                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Responses
-                </th>
-                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Rating
-                </th>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Service</th>
+                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">No. of Times Availed</th>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <SkeletonRows cols={3} rows={4} />
-              ) : (stats?.services ?? []).length === 0 ? (
+              ) : services.length === 0 ? (
                 <EmptyRow cols={3} label="No service data yet" />
               ) : (
-                (stats?.services ?? []).map((r) => (
+                services.map((r, i) => (
                   <tr key={r.service} className="hover:bg-slate-50">
                     <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
                     <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
-                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
-                        {fmtPct(r.overall_rating)}
-                      </span>
-                    </td>
+                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
                   </tr>
                 ))
               )}
             </tbody>
             <tfoot>
-  <tr>
-    <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">
-      Total Overall Rating
-    </td>
-    <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right tabular-nums font-semibold text-slate-700">
-      {loading ? "" : stats?.total_eligible_responses ?? 0}
-    </td>
-    <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
-      {loading ? null : (
-        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.total_overall_rating ?? null)}`}>
-          {fmtPct(stats?.total_overall_rating ?? null)}
-        </span>
-      )}
-    </td>
-  </tr>
-</tfoot>
+              <tr>
+                <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">TOTAL</td>
+                <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+                  {loading ? null : svcTotal}
+                </td>
+                <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right font-semibold tabular-nums text-slate-900">
+                  {loading ? null : svcTotal === 0 ? "0.00%" : "100.00%"}
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </Card>
@@ -875,6 +876,26 @@ function Card({ title, icon: Icon, children }: { title: string; icon: React.Elem
   );
 }
 
+/*OVERALL (%)*/
+
+// Returns 2-decimal percentages that always sum to exactly 100.00%
+// (or all "0.00%" when there are no responses).
+const distributePct = (counts: number[]): string[] => {
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (total === 0) return counts.map(() => "0.00%");
+
+  const raw = counts.map((c) => (c / total) * 10000);   // hundredths of a percent
+  const base = raw.map(Math.floor);
+  let leftover = 10000 - base.reduce((a, b) => a + b, 0);
+
+  raw
+    .map((r, i) => ({ i, frac: r - base[i] }))
+    .sort((a, b) => b.frac - a.frac)
+    .forEach(({ i }) => { if (leftover-- > 0) base[i] += 1; });
+
+  return base.map((bp) => `${(bp / 100).toFixed(2)}%`);
+};
+
 /* ---------- Demographic table ---------- */
 
 function DemoTable({
@@ -883,6 +904,8 @@ function DemoTable({
   const totalExt = rows.reduce((s, r) => s + (r[1] as number), 0);
   const totalInt = rows.reduce((s, r) => s + (r[2] as number), 0);
   const totalAll = rows.reduce((s, r) => s + (r[3] as number), 0);
+  const pcts = distributePct(rows.map((r) => r[3] as number));
+const totalPct = totalAll === 0 ? "0.00%" : "100.00%"; // sum of pcts by construction
 
   return (
     <div className="py-5 first:pt-0 last:pb-0">
@@ -898,17 +921,20 @@ function DemoTable({
       ) : (
         <table className="w-full table-fixed text-sm">
           <colgroup>
-            <col className="w-[40%]" />
-            <col className="w-[20%]" />
-            <col className="w-[20%]" />
-            <col className="w-[20%]" />
+            <col className="w-[30%]" />
+            <col className="w-[17.5%]" />
+            <col className="w-[17.5%]" />
+            <col className="w-[17.5%]" />
+            <col className="w-[17.5%]" />
           </colgroup>
           <thead>
             <tr className="text-xs text-slate-400">
               <th scope="col" className="pb-2 text-left font-medium">&nbsp;</th>
-              <th scope="col" className="pb-2 text-right font-medium">External</th>
-              <th scope="col" className="pb-2 text-right font-medium">Internal</th>
-              <th scope="col" className="pb-2 text-right font-medium">Total</th>
+              <th scope="col" className="pb-2 text-right font-medium">EXTERNAL</th>
+              <th scope="col" className="pb-2 text-right font-medium">INTERNAL</th>
+              <th scope="col" className="pb-2 text-right font-medium">TOTAL</th>
+              <th scope="col" className="pb-2 text-right font-medium">OVERALL (%)</th>
+
             </tr>
           </thead>
           <tbody>
@@ -918,13 +944,15 @@ function DemoTable({
                 <td className="py-1.5 text-right tabular-nums text-slate-600">{r[1]}</td>
                 <td className="py-1.5 text-right tabular-nums text-slate-600">{r[2]}</td>
                 <td className="py-1.5 text-right font-medium tabular-nums text-slate-900">{r[3]}</td>
+               <td className="py-1.5 text-right tabular-nums text-slate-500">{pcts[i]}</td>
               </tr>
             ))}
             <tr className="border-t border-slate-200">
-              <td className="py-1.5 font-semibold text-slate-900">Total</td>
+              <td className="py-1.5 font-semibold text-slate-900">TOTAL</td>
               <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalExt}</td>
               <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalInt}</td>
               <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalAll}</td>
+<td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalPct}</td>
             </tr>
           </tbody>
         </table>
@@ -939,6 +967,7 @@ function CCTable({
   heading, rows, labels, loading,
 }: { heading: string; rows: { code: string; n: number }[]; labels: Record<string, string>; loading: boolean }) {
   const total = rows.reduce((sum, r) => sum + r.n, 0);
+  const pcts = distributePct(rows.map((r) => r.n));
   return (
     <div className="px-0 py-4 first:pl-0 last:pr-0 md:px-5 md:py-0">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</p>
@@ -952,14 +981,14 @@ function CCTable({
         <p className="py-4 text-sm text-slate-400">No data</p>
       ) : (
         <div className="space-y-2.5">
-          {rows.map((r) => {
+          {rows.map((r, i) => {
             const p = total === 0 ? 0 : (r.n / total) * 100;
             return (
               <div key={r.code}>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs leading-tight text-slate-600">{labels[r.code] ?? r.code}</span>
                   <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
-                    {r.n} <span className="font-normal text-slate-400">({p.toFixed(0)}%)</span>
+                    {r.n} <span className="font-normal text-slate-400">({pcts[i]})</span>
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
@@ -969,8 +998,10 @@ function CCTable({
             );
           })}
           <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5">
-            <span className="text-xs font-semibold text-slate-900">Total</span>
-            <span className="text-xs font-semibold tabular-nums text-slate-900">{total}</span>
+            <span className="text-xs font-semibold text-slate-900">TOTAL</span>
+            <span className="text-xs font-semibold tabular-nums text-slate-900">
+  {total} <span className="font-normal text-slate-500">({total === 0 ? "0.00%" : "100.00%"})</span>
+</span>
           </div>
         </div>
       )}
