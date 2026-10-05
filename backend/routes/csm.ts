@@ -29,6 +29,8 @@ const distributePct = (counts: number[]): string[] => {
   return base.map((bp) => `${(bp / 100).toFixed(2)}%`);
 };
 
+const ALL_OFFICES_NAME = "City Government of San Pablo";
+
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
@@ -172,11 +174,14 @@ const buildCsmCsv = (
   const svcTotal = svcCounts.reduce((s: number, c: number) => s + c, 0);
   const svcPcts = distributePct(svcCounts);
 
-  lines.push(csvRow(["Services", "Times Availed", "Overall (%)"]));
-  services.forEach((row: any, i: number) => {
-    lines.push(csvRow([row.service ?? "", svcCounts[i], svcPcts[i]]));
-  });
-  lines.push(csvRow(["TOTAL", svcTotal, svcTotal === 0 ? "0.00%" : "100.00%"]));
+lines.push(csvRow(["Services", "Times Availed", "Overall (%)", "Overall Rating"]));
+services.forEach((row: any, i: number) => {
+  lines.push(csvRow([row.service ?? "", svcCounts[i], svcPcts[i], pct2(row.overall_rating ?? 0)]));
+});
+lines.push(csvRow([
+  "TOTAL", svcTotal, svcTotal === 0 ? "0.00%" : "100.00%",
+  pct2(stats?.overall_satisfaction_pct ?? 0),
+]));
 
   return `\uFEFF${lines.join("\r\n")}\r\n`;
 };
@@ -229,29 +234,28 @@ export const csmStatsRoute = new Elysia().get(
     }),
   }
 )
-  .get(
+.get(
   "/csm-response/export",
   async ({ query, set }) => {
     const { office_id, date_from, date_to } = query;
-    if (!office_id) {
-      set.status = 400;
-      return errorResponse("CSM_EXPORT_OFFICE_REQUIRED", "An office must be selected before exporting CSM data.");
-    }
-    const { data: office, error: officeError } = await supabase.from("offices").select("name").eq("id", office_id).single();
-    if (officeError || !office) {
-      set.status = 404;
-      return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
+
+    // Default to the all-offices label; only look up a name when filtering by office.
+    let officeName = ALL_OFFICES_NAME;
+    if (office_id) {
+      const { data: office, error: officeError } = await supabase
+        .from("offices").select("name").eq("id", office_id).single();
+      if (officeError || !office) {
+        set.status = 404;
+        return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
+      }
+      officeName = office.name;
     }
 
-    // When the caller doesn't supply dates (e.g. hitting this route directly
-    // rather than through the dashboard), default to the office's own
-    // first -> latest response range so filtering and the CSV's "Period"
-    // line stay consistent with the dashboard's default behavior.
     let effectiveDateFrom = date_from;
     let effectiveDateTo = date_to;
     if (!effectiveDateFrom && !effectiveDateTo) {
       const { data: range, error: rangeError } = await supabase.rpc("csm_response_date_range", {
-        p_office_id: office_id,
+        p_office_id: office_id || null,
       });
       if (rangeError) {
         set.status = 500;
@@ -262,19 +266,28 @@ export const csmStatsRoute = new Elysia().get(
     }
 
     const { data, error } = await supabase.rpc("csm_response_stats", {
-      p_office_id: office_id, p_date_from: effectiveDateFrom || null, p_date_to: effectiveDateTo || null,
+      p_office_id: office_id || null,
+      p_date_from: effectiveDateFrom || null,
+      p_date_to: effectiveDateTo || null,
     });
     if (error) {
       set.status = 500;
       return errorResponse("CSM_EXPORT_FAILED", error.message);
     }
-    const csv = buildCsmCsv(office.name, effectiveDateFrom, effectiveDateTo, data);
-    const safeOfficeName = office.name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "Office";
+
+    const csv = buildCsmCsv(officeName, effectiveDateFrom, effectiveDateTo, data);
+    const safeOfficeName =
+      officeName.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "Office";
+    // ...period and headers unchanged
     const period = effectiveDateFrom || effectiveDateTo ? `_${effectiveDateFrom || "start"}_${effectiveDateTo || "end"}` : "";
     set.headers["Content-Type"] = "text/csv; charset=utf-8";
     set.headers["Content-Disposition"] = `attachment; filename="CSM_Tally_Sheet_${safeOfficeName}${period}.csv"`;
     set.headers["Cache-Control"] = "no-store";
     return csv;
   },
-  { query: t.Object({ office_id: t.String({ format: "uuid" }), date_from: t.Optional(t.String({ format: "date" })), date_to: t.Optional(t.String({ format: "date" })) }) },
+{ query: t.Object({
+    office_id: t.Optional(t.String({ format: "uuid" })),
+    date_from: t.Optional(t.String({ format: "date" })),
+    date_to: t.Optional(t.String({ format: "date" })),
+  }) },
 );

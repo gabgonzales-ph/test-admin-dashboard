@@ -7,8 +7,6 @@ import {
   ThumbsUp,
   Eye,
   Users2,
-  Building2,
-  SlidersHorizontal,
   X,
   Download,
   Search,
@@ -45,7 +43,7 @@ interface SQDRow {
 interface ServiceRow {
   service: string;
   total_responses: number;
-
+  overall_rating: number | null;
 }
 
 interface CSMStats {
@@ -60,9 +58,8 @@ interface CSMStats {
   cc2: CCRow[];
   cc3: CCRow[];
   sqd: SQDRow[];
-  sqd1_8_overall_score: number | null
+  sqd1_8_overall_score: number | null;
   services: ServiceRow[];
-
 }
 
 const AGE_LABELS: Record<string, string> = {
@@ -118,8 +115,10 @@ const SQD_COLUMNS: { key: keyof SQDRow; label: string }[] = [
   { key: "not_applicable", label: "NOT APPLICABLE" },
 ];
 
-const fmtPct = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}%`);
-const fmtPct2 = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)}%`);
+/* ---------- Formatting helpers ---------- */
+
+const fmtPct = (v: number | null) => (v === null ? "—" : `${v.toFixed(2)}%`);
+const fmtPct2 = fmtPct; // alias kept so existing references still compile
 
 const ratingTone = (v: number | null) => {
   if (v === null) return "text-slate-500 bg-slate-100 ring-slate-200";
@@ -130,6 +129,64 @@ const ratingTone = (v: number | null) => {
 
 const titleCase = (s: string) =>
   s === "unspecified" ? "Did not specify" : s.charAt(0).toUpperCase() + s.slice(1);
+
+// Returns 2-decimal percentages that always sum to exactly 100.00%
+// (or all "0.00%" when there are no responses).
+const distributePct = (counts: number[]): string[] => {
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (total === 0) return counts.map(() => "0.00%");
+
+  const raw = counts.map((c) => (c / total) * 10000); // hundredths of a percent
+  const base = raw.map(Math.floor);
+  let leftover = 10000 - base.reduce((a, b) => a + b, 0);
+
+  raw
+    .map((r, i) => ({ i, frac: r - base[i] }))
+    .sort((a, b) => b.frac - a.frac)
+    .forEach(({ i }) => {
+      if (leftover-- > 0) base[i] += 1;
+    });
+
+  return base.map((bp) => `${(bp / 100).toFixed(2)}%`);
+};
+
+/* ---------- Interpretation legends ---------- */
+
+type LegendTier = {
+  min: number;
+  range: string;
+  rating: string;
+  scale?: number;
+  dot: string;
+  text: string;
+};
+
+// Listed lowest -> highest so the segmented bar fills left to right.
+const SQD0_LEGEND: LegendTier[] = [
+  { min: 0,  range: "Below 60.0%",  rating: "Poor",              dot: "bg-red-500",     text: "text-red-600" },
+  { min: 60, range: "60.0% – 79.9%", rating: "Fair",              dot: "bg-amber-500",   text: "text-amber-600" },
+  { min: 80, range: "80.0% – 89.9%", rating: "Satisfactory",      dot: "bg-sky-500",     text: "text-sky-600" },
+  { min: 90, range: "90.0% – 94.9%", rating: "Very Satisfactory", dot: "bg-emerald-500", text: "text-emerald-600" },
+  { min: 95, range: "95.0% – 100%",  rating: "Outstanding",       dot: "bg-violet-500",  text: "text-violet-600" },
+];
+
+const SQD_SCALE_LEGEND: LegendTier[] = [
+  { min: 0,  range: "Below 60.0%",  scale: 1, rating: "Strongly Disagree",          dot: "bg-red-500",     text: "text-red-600" },
+  { min: 60, range: "60.0% – 79.9%", scale: 2, rating: "Disagree",                   dot: "bg-amber-500",   text: "text-amber-600" },
+  { min: 80, range: "80.0% – 89.9%", scale: 3, rating: "Neither Agree nor Disagree", dot: "bg-sky-500",     text: "text-sky-600" },
+  { min: 90, range: "90.0% – 94.9%", scale: 4, rating: "Agree",                      dot: "bg-emerald-500", text: "text-emerald-600" },
+  { min: 95, range: "95.0% – 100%",  scale: 5, rating: "Strongly Agree",             dot: "bg-violet-500",  text: "text-violet-600" },
+];
+
+// Uses thresholds rather than the printed ranges, so a 2-decimal value like
+// 79.95 lands in the lower tier instead of falling between 79.9 and 80.0.
+const interpret = (v: number | null, legend: LegendTier[]): LegendTier | null => {
+  if (v === null) return null;
+  for (let i = legend.length - 1; i >= 0; i--) {
+    if (v >= legend[i].min) return legend[i];
+  }
+  return legend[0];
+};
 
 export default function CSMSection() {
   const [offices, setOffices] = useState<Office[]>([]);
@@ -205,11 +262,13 @@ export default function CSMSection() {
     if (rangeLoaded) fetchStats();
   }, [fetchStats, rangeLoaded]);
 
+  // Export works for a single office or for all offices (no office_id sent).
   const exportCsv = useCallback(async () => {
-    if (!officeId || exporting) return;
+    if (exporting) return;
     setExporting(true);
     try {
-      const params = new URLSearchParams({ office_id: officeId });
+      const params = new URLSearchParams();
+      if (officeId) params.set("office_id", officeId);
       if (dateFrom) params.set("date_from", dateFrom);
       if (dateTo) params.set("date_to", dateTo);
       const res = await fetch(`/api/csm-response/export?${params.toString()}`);
@@ -238,17 +297,15 @@ export default function CSMSection() {
     setOfficeId("");
   };
 
-  const officeName = offices.find((o) => o.id === officeId)?.name;
-
-  /*SQD1-8 table Computations*/
+  /* SQD1-8 table computations */
   const sqd18Rows = (stats?.sqd ?? []).filter((r) => r.dim !== "sqd0");
-const sqd18Sum = (key: (typeof SQD_COLUMNS)[number]["key"] | "total") =>
-  sqd18Rows.reduce((s, r) => s + (Number(r[key]) || 0), 0);
+  const sqd18Sum = (key: (typeof SQD_COLUMNS)[number]["key"] | "total") =>
+    sqd18Rows.reduce((s, r) => s + (Number(r[key]) || 0), 0);
 
-  /*Services table Computations*/
-const services = stats?.services ?? [];
-const svcTotal = services.reduce((s, r) => s + Number(r.total_responses ?? 0), 0);
-const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
+  /* Services table computations */
+  const services = stats?.services ?? [];
+  const svcTotal = services.reduce((s, r) => s + Number(r.total_responses ?? 0), 0);
+  const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
 
   return (
     <div className="space-y-6">
@@ -258,9 +315,7 @@ const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
             Client Satisfaction Measurement
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            CSM Response Data Analytics
-          </p>
+          <p className="mt-1 text-sm text-slate-500">CSM Response Data Analytics</p>
         </div>
 
         <FilterBar
@@ -285,38 +340,32 @@ const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)
       )}
 
       {/* Stat cards */}
-<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-  <StatCard
-    index={0}
-    icon={ClipboardCheck}
-    tone="emerald"
-    label="Total responses"
-    value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
-    
-  />
-    <StatCard
-    index={2}
-    icon={ThumbsUp}
-    tone="amber"
-    label="Overall Satisfaction (SQD0)"
-    value={loading ? null : fmtPct(stats?.overall_satisfaction_pct ?? null)}
-  />
-  <StatCard
-    index={1}
-    icon={ClipboardCheck}
-    tone="sky"
-    label="Total overall score (SQD1-8)"
-    value={loading ? null : fmtPct(stats?.sqd1_8_overall_score ?? null)}
-  />
-
-
-        {/* <StatCard
-          index={3}
-          icon={Building2}
-          tone="violet"
-          label="Offices reporting"
-          value={loading ? null : (stats?.offices_reporting ?? 0).toLocaleString()}
-        /> */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          index={0}
+          icon={ClipboardCheck}
+          tone="emerald"
+          label="Total responses"
+          value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
+        />
+        <StatCard
+          index={1}
+          icon={ThumbsUp}
+          tone="amber"
+          label="Overall Satisfaction (SQD0)"
+          value={loading ? null : fmtPct(stats?.overall_satisfaction_pct ?? null)}
+          legend={SQD0_LEGEND}
+          interpretation={loading ? null : interpret(stats?.overall_satisfaction_pct ?? null, SQD0_LEGEND)}
+        />
+        <StatCard
+          index={2}
+          icon={ClipboardCheck}
+          tone="sky"
+          label="Total overall score (SQD1-8)"
+          value={loading ? null : fmtPct(stats?.sqd1_8_overall_score ?? null)}
+          legend={SQD_SCALE_LEGEND}
+          interpretation={loading ? null : interpret(stats?.sqd1_8_overall_score ?? null, SQD_SCALE_LEGEND)}
+        />
       </div>
 
       {/* Demographic profile */}
@@ -349,148 +398,146 @@ const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)
         </div>
       </Card>
 
-{/* Overall Satisfaction (SQD0) */}
-<Card title="Service Quality Dimension 0" icon={ClipboardCheck}>
-  <div className="-mx-6 overflow-x-auto px-6">
-    <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
-      <thead>
-        <tr>
-          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
-            DIMENSION
-          </th>
-          {SQD_COLUMNS.map((c) => (
-            <th
-              key={c.key}
-              scope="col"
-              className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
-            >
-              {c.label}
-            </th>
-          ))}
-          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
-            TOTAL
-          </th>
-          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
-            OVERALL (%)
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading ? (
-          <SkeletonRows cols={9} rows={1} />
-        ) : !stats?.sqd?.find((r) => r.dim === "sqd0") ? (
-          <EmptyRow cols={9} label="No data yet" />
-        ) : (
-          (() => {
-            const r = stats.sqd.find((row) => row.dim === "sqd0")!;
-            return (
-              <tr className="bg-slate-50/70">
-                <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
-                  {SQD_LABELS[r.dim] ?? r.dim}
-                </td>
+      {/* Overall Satisfaction (SQD0) */}
+      <Card title="Service Quality Dimension 0" icon={ClipboardCheck}>
+        <div className="-mx-6 overflow-x-auto px-6">
+          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
+                  DIMENSION
+                </th>
                 {SQD_COLUMNS.map((c) => (
-                  <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
-                    {r[c.key] as number}
-                  </td>
+                  <th
+                    key={c.key}
+                    scope="col"
+                    className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
+                  >
+                    {c.label}
+                  </th>
                 ))}
-                <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
-                  {r.total}
-                </td>
-                <td className="border-b border-slate-100 py-3 pl-3 text-right">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
-                    {fmtPct(r.overall_rating)}
-                  </span>
-                </td>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
+                  TOTAL
+                </th>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
+                  OVERALL (%)
+                </th>
               </tr>
-            );
-          })()
-        )}
-      </tbody>
-    </table>
-  </div>
-</Card>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonRows cols={9} rows={1} />
+              ) : !stats?.sqd?.find((r) => r.dim === "sqd0") ? (
+                <EmptyRow cols={9} label="No data yet" />
+              ) : (
+                (() => {
+                  const r = stats.sqd.find((row) => row.dim === "sqd0")!;
+                  return (
+                    <tr className="bg-slate-50/70">
+                      <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
+                        {SQD_LABELS[r.dim] ?? r.dim}
+                      </td>
+                      {SQD_COLUMNS.map((c) => (
+                        <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
+                          {r[c.key] as number}
+                        </td>
+                      ))}
+                      <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
+                        {r.total}
+                      </td>
+                      <td className="border-b border-slate-100 py-3 pl-3 text-right">
+                        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
+                          {fmtPct(r.overall_rating)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })()
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
-{/* SQD1-8 */}
-<Card title="Service Quality Dimensions 1-8" icon={ClipboardCheck}>
-  <div className="-mx-6 overflow-x-auto px-6">
-    <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
-      <thead>
-        <tr>
-          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
-            DIMENSION
-          </th>
-          {SQD_COLUMNS.map((c) => (
-            <th
-              key={c.key}
-              scope="col"
-              className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
-            >
-              {c.label}
-            </th>
-          ))}
-          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
-            TOTAL
-          </th>
-          <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
-            OVERALL (%)
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading ? (
-          <SkeletonRows cols={9} rows={4} />
-        ) : (stats?.sqd ?? []).filter((r) => r.dim !== "sqd0").length === 0 ? (
-          <EmptyRow cols={9} label="No SQD data yet" />
-        ) : (
-          (stats?.sqd ?? [])
-            .filter((r) => r.dim !== "sqd0")
-            .map((r) => (
-              <tr key={r.dim} className="group hover:bg-slate-50">
-                <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
-                  {SQD_LABELS[r.dim] ?? r.dim}
+      {/* SQD1-8 */}
+      <Card title="Service Quality Dimensions 1-8" icon={ClipboardCheck}>
+        <div className="-mx-6 overflow-x-auto px-6">
+          <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+            <thead>
+              <tr>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pr-6 text-left text-xs font-semibold text-slate-500">
+                  DIMENSION
+                </th>
+                {SQD_COLUMNS.map((c) => (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500"
+                  >
+                    {c.label}
+                  </th>
+                ))}
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-right text-xs font-semibold text-slate-500">
+                  TOTAL
+                </th>
+                <th scope="col" className="sticky top-0 whitespace-nowrap border-b border-slate-200 bg-white py-2.5 pl-3 text-right text-xs font-semibold text-slate-500">
+                  OVERALL (%)
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonRows cols={9} rows={4} />
+              ) : sqd18Rows.length === 0 ? (
+                <EmptyRow cols={9} label="No SQD data yet" />
+              ) : (
+                sqd18Rows.map((r) => (
+                  <tr key={r.dim} className="group hover:bg-slate-50">
+                    <td className="border-b border-slate-100 py-3 pr-6 font-medium text-slate-900">
+                      {SQD_LABELS[r.dim] ?? r.dim}
+                    </td>
+                    {SQD_COLUMNS.map((c) => (
+                      <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
+                        {r[c.key] as number}
+                      </td>
+                    ))}
+                    <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
+                      {r.total}
+                    </td>
+                    <td className="border-b border-slate-100 py-3 pl-3 text-right">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
+                        {fmtPct(r.overall_rating)}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td className="border-t-2 border-slate-300 py-3 pr-6 font-semibold text-slate-900">
+                  TOTAL OVERALL SCORE
                 </td>
                 {SQD_COLUMNS.map((c) => (
-                  <td key={c.key} className="border-b border-slate-100 px-3 py-3 text-right tabular-nums text-slate-600">
-                    {r[c.key] as number}
+                  <td key={c.key} className="border-t-2 border-slate-300 px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
+                    {loading ? null : sqd18Sum(c.key)}
                   </td>
                 ))}
-                <td className="border-b border-slate-100 px-3 py-3 text-right font-medium tabular-nums text-slate-700">
-                  {r.total}
+                <td className="border-t-2 border-slate-300 px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
+                  {loading ? null : sqd18Sum("total")}
                 </td>
-                <td className="border-b border-slate-100 py-3 pl-3 text-right">
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating)}`}>
-                    {fmtPct(r.overall_rating)}
-                  </span>
+                <td className="border-t-2 border-slate-300 py-3 pl-3 text-right">
+                  {loading ? null : (
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.sqd1_8_overall_score ?? null)}`}>
+                      {fmtPct2(stats?.sqd1_8_overall_score ?? null)}
+                    </span>
+                  )}
                 </td>
               </tr>
-            ))
-        )}
-      </tbody>
-<tfoot>
-  <tr>
-    <td className="border-t-2 border-slate-300 py-3 pr-6 font-semibold text-slate-900">
-      TOTAL OVERALL SCORE
-    </td>
-    {SQD_COLUMNS.map((c) => (
-      <td key={c.key} className="border-t-2 border-slate-300 px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
-        {loading ? null : sqd18Sum(c.key)}
-      </td>
-    ))}
-    <td className="border-t-2 border-slate-300 px-3 py-3 text-right font-semibold tabular-nums text-slate-900">
-      {loading ? null : sqd18Sum("total")}
-    </td>
-    <td className="border-t-2 border-slate-300 py-3 pl-3 text-right">
-      {loading ? null : (
-        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.sqd1_8_overall_score ?? null)}`}>
-          {fmtPct2(stats?.sqd1_8_overall_score ?? null)}
-        </span>
-      )}
-    </td>
-  </tr>
-</tfoot>
-    </table>
-  </div>
-</Card>
+            </tfoot>
+          </table>
+        </div>
+      </Card>
 
       {/* Services table */}
       <Card title="Services Availed" icon={ClipboardCheck}>
@@ -500,25 +547,32 @@ const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)
               <col />
               <col className="w-32" />
               <col className="w-32" />
+              <col className="w-32" />
             </colgroup>
             <thead>
               <tr>
                 <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Service</th>
                 <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">No. of Times Availed</th>
-                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
+                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall Rating</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <SkeletonRows cols={3} rows={4} />
+                <SkeletonRows cols={4} rows={4} />
               ) : services.length === 0 ? (
-                <EmptyRow cols={3} label="No service data yet" />
+                <EmptyRow cols={4} label="No service data yet" />
               ) : (
                 services.map((r, i) => (
                   <tr key={r.service} className="hover:bg-slate-50">
                     <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
                     <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
-                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
+                    <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
+                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
+                        {fmtPct(r.overall_rating ?? 0)}
+                      </span>
+                    </td>
                   </tr>
                 ))
               )}
@@ -529,8 +583,15 @@ const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)
                 <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
                   {loading ? null : svcTotal}
                 </td>
-                <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right font-semibold tabular-nums text-slate-900">
+                <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
                   {loading ? null : svcTotal === 0 ? "0.00%" : "100.00%"}
+                </td>
+                <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
+                  {loading ? null : (
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.overall_satisfaction_pct ?? 0)}`}>
+                      {fmtPct(stats?.overall_satisfaction_pct ?? 0)}
+                    </span>
+                  )}
                 </td>
               </tr>
             </tfoot>
@@ -544,7 +605,7 @@ const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)
 /* ---------- Filter bar ---------- */
 
 function FilterBar({
-  offices, officeId, setOfficeId, dateFrom, setDateFrom, dateTo, setDateTo, hasFilters, onReset, onExport, exporting,
+  offices, officeId, setOfficeId, dateFrom, setDateFrom, dateTo, setDateTo, onExport, exporting,
 }: {
   offices: Office[];
   officeId: string;
@@ -564,10 +625,6 @@ function FilterBar({
 
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-
-
-
-
       <div className="flex flex-col gap-1">
         <label id={officeLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
           Office
@@ -608,13 +665,10 @@ function FilterBar({
         />
       </div>
 
-
-
       <button
         type="button"
         onClick={onExport}
-        disabled={!officeId || exporting}
-        title={!officeId ? "Select an office to export CSM data" : undefined}
+        disabled={exporting}
         className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
       >
         <Download className="h-3.5 w-3.5" />
@@ -744,7 +798,7 @@ function OfficeCombobox({
   };
 
   return (
-    <div ref={containerRef} className="relative w-56">
+    <div ref={containerRef} className="relative w-80">
       <div className="relative">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
         <input
@@ -837,14 +891,29 @@ const STAT_TONES: Record<string, string> = {
 };
 
 function StatCard({
-  index, icon: Icon, tone, label, value,
-}: { index: number; icon: React.ElementType; tone: keyof typeof STAT_TONES; label: string; value: string | null }) {
+  index, icon: Icon, tone, label, value, legend, interpretation,
+}: {
+  index: number;
+  icon: React.ElementType;
+  tone: keyof typeof STAT_TONES;
+  label: string;
+  value: string | null;
+  legend?: LegendTier[];
+  interpretation?: LegendTier | null;
+}) {
+  const showLegend = Boolean(legend);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.05 }}
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+      tabIndex={showLegend ? 0 : undefined}
+      className={`group relative rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
+        showLegend
+          ? "cursor-help transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30"
+          : ""
+      }`}
     >
       <div className={`mb-3 inline-flex h-9 w-9 items-center justify-center rounded-xl ${STAT_TONES[tone]}`}>
         <Icon className="h-4.5 w-4.5" />
@@ -855,6 +924,92 @@ function StatCard({
       ) : (
         <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">{value}</p>
       )}
+
+      {/* Interpretation: segmented scale */}
+      {legend && (
+        <div className="mt-4">
+          {value === null ? (
+            <div className="h-8 w-full animate-pulse rounded bg-slate-100" />
+          ) : interpretation ? (
+            (() => {
+              const activeIdx = legend.findIndex((l) => l.rating === interpretation.rating);
+              return (
+                <>
+                  <div className="flex gap-1" aria-hidden="true">
+                    {legend.map((l, i) => (
+                      <div
+                        key={l.rating}
+                        className={`h-1.5 flex-1 rounded-full transition-colors ${
+                          i <= activeIdx ? interpretation.dot : "bg-slate-100"
+                        }`}
+                      />
+                    ))}
+                  </div>
+<p className="mt-2 flex items-baseline gap-2 text-sm">
+  {interpretation.scale ? (
+    <>
+      <span className="flex items-baseline gap-1">
+        <span className={`font-semibold tabular-nums ${interpretation.text}`}>
+          {interpretation.scale}
+        </span>
+        <span className="text-xs text-slate-400">out of 5</span>
+      </span>
+      <span className="text-slate-300" aria-hidden="true">|</span>
+      <span className={`font-semibold ${interpretation.text}`}>
+        {interpretation.rating}
+      </span>
+    </>
+  ) : (
+    <span className={`font-semibold ${interpretation.text}`}>
+      {interpretation.rating}
+    </span>
+  )}
+</p>
+                </>
+              );
+            })()
+          ) : (
+            <span className="text-xs text-slate-400">No rating yet</span>
+          )}
+        </div>
+      )}
+
+      {/* Legend tooltip */}
+      {legend && (
+        <div
+          role="tooltip"
+          className="pointer-events-none absolute left-0 top-full z-30 mt-2 w-80 translate-y-1 rounded-xl border border-slate-200 bg-white p-4 opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
+        >
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            Interpretation of Results
+          </p>
+          <ul className="space-y-1.5">
+            {[...legend].reverse().map((l) => {
+              const active = interpretation?.rating === l.rating;
+              return (
+                <li
+                  key={l.rating}
+                  className={`flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-xs ${
+                    active ? "bg-slate-50 ring-1 ring-inset ring-slate-200" : ""
+                  }`}
+                >
+                  <span className="flex items-center gap-2 font-medium text-slate-700">
+                    {l.scale ? (
+                      <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold text-white ${l.dot}`}>
+                        {l.scale}
+                      </span>
+                    ) : (
+                      <span className={`h-2 w-2 rounded-full ${l.dot}`} />
+                    )}
+                    {l.rating}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-slate-500">{l.range}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -864,7 +1019,8 @@ function StatCard({
 function Card({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
       className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
     >
       <h3 className="mb-5 flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -876,26 +1032,6 @@ function Card({ title, icon: Icon, children }: { title: string; icon: React.Elem
   );
 }
 
-/*OVERALL (%)*/
-
-// Returns 2-decimal percentages that always sum to exactly 100.00%
-// (or all "0.00%" when there are no responses).
-const distributePct = (counts: number[]): string[] => {
-  const total = counts.reduce((a, b) => a + b, 0);
-  if (total === 0) return counts.map(() => "0.00%");
-
-  const raw = counts.map((c) => (c / total) * 10000);   // hundredths of a percent
-  const base = raw.map(Math.floor);
-  let leftover = 10000 - base.reduce((a, b) => a + b, 0);
-
-  raw
-    .map((r, i) => ({ i, frac: r - base[i] }))
-    .sort((a, b) => b.frac - a.frac)
-    .forEach(({ i }) => { if (leftover-- > 0) base[i] += 1; });
-
-  return base.map((bp) => `${(bp / 100).toFixed(2)}%`);
-};
-
 /* ---------- Demographic table ---------- */
 
 function DemoTable({
@@ -905,7 +1041,7 @@ function DemoTable({
   const totalInt = rows.reduce((s, r) => s + (r[2] as number), 0);
   const totalAll = rows.reduce((s, r) => s + (r[3] as number), 0);
   const pcts = distributePct(rows.map((r) => r[3] as number));
-const totalPct = totalAll === 0 ? "0.00%" : "100.00%"; // sum of pcts by construction
+  const totalPct = totalAll === 0 ? "0.00%" : "100.00%"; // sum of pcts by construction
 
   return (
     <div className="py-5 first:pt-0 last:pb-0">
@@ -934,7 +1070,6 @@ const totalPct = totalAll === 0 ? "0.00%" : "100.00%"; // sum of pcts by constru
               <th scope="col" className="pb-2 text-right font-medium">INTERNAL</th>
               <th scope="col" className="pb-2 text-right font-medium">TOTAL</th>
               <th scope="col" className="pb-2 text-right font-medium">OVERALL (%)</th>
-
             </tr>
           </thead>
           <tbody>
@@ -944,7 +1079,7 @@ const totalPct = totalAll === 0 ? "0.00%" : "100.00%"; // sum of pcts by constru
                 <td className="py-1.5 text-right tabular-nums text-slate-600">{r[1]}</td>
                 <td className="py-1.5 text-right tabular-nums text-slate-600">{r[2]}</td>
                 <td className="py-1.5 text-right font-medium tabular-nums text-slate-900">{r[3]}</td>
-               <td className="py-1.5 text-right tabular-nums text-slate-500">{pcts[i]}</td>
+                <td className="py-1.5 text-right tabular-nums text-slate-500">{pcts[i]}</td>
               </tr>
             ))}
             <tr className="border-t border-slate-200">
@@ -952,7 +1087,7 @@ const totalPct = totalAll === 0 ? "0.00%" : "100.00%"; // sum of pcts by constru
               <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalExt}</td>
               <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalInt}</td>
               <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalAll}</td>
-<td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalPct}</td>
+              <td className="py-1.5 text-right font-semibold tabular-nums text-slate-900">{totalPct}</td>
             </tr>
           </tbody>
         </table>
@@ -1000,8 +1135,8 @@ function CCTable({
           <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5">
             <span className="text-xs font-semibold text-slate-900">TOTAL</span>
             <span className="text-xs font-semibold tabular-nums text-slate-900">
-  {total} <span className="font-normal text-slate-500">({total === 0 ? "0.00%" : "100.00%"})</span>
-</span>
+              {total} <span className="font-normal text-slate-500">({total === 0 ? "0.00%" : "100.00%"})</span>
+            </span>
           </div>
         </div>
       )}
