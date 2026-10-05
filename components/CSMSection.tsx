@@ -11,12 +11,14 @@ import {
   Download,
   Search,
   Check,
+  EyeOff,
 } from "lucide-react";
 
 interface Office {
   id: string;
   name: string;
   slug: string;
+    services?: string[];
 }
 
 interface ArchiveYear {
@@ -218,6 +220,7 @@ export default function CSMSection() {
   const [archiveYears, setArchiveYears] = useState<ArchiveYear[]>([]);
   const [archiveYear, setArchiveYear] = useState<number | null>(null);
   const [noArchive, setNoArchive] = useState(false);
+   const [showUnavailed, setShowUnavailed] = useState(false);
 
   useEffect(() => {
     fetch("/api/offices")
@@ -343,6 +346,22 @@ const exportDisabledReason =
   const services = stats?.services ?? [];
   const svcTotal = services.reduce((s, r) => s + Number(r.total_responses ?? 0), 0);
   const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
+
+  /* Unavailed services: listed for an office, but no responses in this scope */
+const unavailed = useMemo(() => {
+  if (mode === "archive") return [];
+  const norm = (s: string) => s.trim().toLowerCase();
+  const availed = new Set((stats?.services ?? []).map((r) => norm(r.service)));
+  const scope = officeId ? offices.filter((o) => o.id === officeId) : offices;
+
+  return scope
+    .flatMap((o) =>
+      (o.services ?? [])
+        .filter((s) => s && !availed.has(norm(s)))
+        .map((s) => ({ service: s, office: o.name }))
+    )
+    .sort((a, b) => a.office.localeCompare(b.office) || a.service.localeCompare(b.service));
+}, [mode, stats, offices, officeId]);
 
   return (
     <div className="space-y-6">
@@ -619,65 +638,112 @@ const exportDisabledReason =
         </div>
       </Card>
 
-      {/* Services table */}
-      <Card title="Services Availed" icon={ClipboardCheck}>
-        <div className="-mx-6 overflow-x-auto px-6">
-          <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
-            <colgroup>
-              <col />
-              <col className="w-32" />
-              <col className="w-32" />
-              <col className="w-32" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Service</th>
-                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">No. of Times Availed</th>
-                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
-                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall Rating</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <SkeletonRows cols={4} rows={4} />
-              ) : services.length === 0 ? (
-                <EmptyRow cols={4} label="No service data yet" />
-              ) : (
-                services.map((r, i) => (
-                  <tr key={r.service} className="hover:bg-slate-50">
-                    <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
-                    <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
-                    <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
-                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
-                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
-                        {fmtPct(r.overall_rating ?? 0)}
-                      </span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">TOTAL</td>
-                <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-                  {loading ? null : svcTotal}
-                </td>
-                <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-                  {loading ? null : svcTotal === 0 ? "0.00%" : "100.00%"}
-                </td>
-                <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
-                  {loading ? null : (
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.overall_satisfaction_pct ?? 0)}`}>
-                      {fmtPct(stats?.overall_satisfaction_pct ?? 0)}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Card>
+
+{/* Services table */}
+<Card
+  title="Services Availed"
+  icon={ClipboardCheck}
+  action={
+    mode === "current" && (
+      <button
+        type="button"
+        onClick={() => setShowUnavailed((v) => !v)}
+        disabled={loading}
+        aria-expanded={showUnavailed}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+      >
+        {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+        {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
+        {!loading && (
+          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+            {unavailed.length}
+          </span>
+        )}
+      </button>
+    )
+  }
+>
+  <div className="-mx-6 overflow-x-auto px-6">
+    <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+      <colgroup>
+        <col />
+        <col className="w-32" />
+        <col className="w-32" />
+        <col className="w-32" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Service</th>
+          <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">No. of Times Availed</th>
+          <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
+          <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall Rating</th>
+        </tr>
+      </thead>
+      <tbody>
+        {loading ? (
+          <SkeletonRows cols={4} rows={4} />
+        ) : services.length === 0 ? (
+          <EmptyRow cols={4} label="No service data yet" />
+        ) : (
+          services.map((r, i) => (
+            <tr key={r.service} className="hover:bg-slate-50">
+              <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
+              <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
+              <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
+              <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
+                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
+                  {fmtPct(r.overall_rating ?? 0)}
+                </span>
+              </td>
+            </tr>
+          ))
+        )}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">TOTAL</td>
+          <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+            {loading ? null : svcTotal}
+          </td>
+          <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+            {loading ? null : svcTotal === 0 ? "0.00%" : "100.00%"}
+          </td>
+          <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
+            {loading ? null : (
+              <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.overall_satisfaction_pct ?? 0)}`}>
+                {fmtPct(stats?.overall_satisfaction_pct ?? 0)}
+              </span>
+            )}
+          </td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  {showUnavailed && mode === "current" && (
+    <motion.div
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4"
+    >
+      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        Unavailed services ({unavailed.length})
+      </p>
+      {unavailed.length === 0 ? (
+        <p className="text-sm text-slate-400">Every listed service has at least one response.</p>
+      ) : (
+        <ul className="divide-y divide-slate-200/70">
+          {unavailed.map((u) => (
+            <li key={`${u.office}-${u.service}`} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+              <span className="text-slate-700">{u.service}</span>
+              {!officeId && <span className="shrink-0 text-xs text-slate-400">{u.office}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </motion.div>
+  )}
+</Card>
     </div>
   );
 }
@@ -831,6 +897,7 @@ function OfficeCombobox({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+ 
 
   // Keep the visible text in sync with the selected office whenever it
   // changes externally (e.g. reset filters) and the dropdown isn't open.
@@ -1131,17 +1198,22 @@ function StatCard({
 
 /* ---------- Card shell ---------- */
 
-function Card({ title, icon: Icon, children }: { title: string; icon: React.ElementType; children: React.ReactNode }) {
+function Card({
+  title, icon: Icon, action, children,
+}: { title: string; icon: React.ElementType; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       className="rounded-2xl border border-slate-200 bg-white p-6 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
     >
-      <h3 className="mb-5 flex items-center gap-2 text-sm font-semibold text-slate-900">
-        <Icon className="h-4 w-4 text-emerald-600" />
-        {title}
-      </h3>
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+          <Icon className="h-4 w-4 text-emerald-600" />
+          {title}
+        </h3>
+        {action}
+      </div>
       {children}
     </motion.div>
   );
