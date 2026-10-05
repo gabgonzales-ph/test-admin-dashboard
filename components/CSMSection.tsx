@@ -19,6 +19,12 @@ interface Office {
   slug: string;
 }
 
+interface ArchiveYear {
+  year: number;
+  archived_at: string;
+  total_responses: number;
+}
+
 interface GroupCount {
   external: number;
   internal: number;
@@ -130,6 +136,12 @@ const ratingTone = (v: number | null) => {
 const titleCase = (s: string) =>
   s === "unspecified" ? "Did not specify" : s.charAt(0).toUpperCase() + s.slice(1);
 
+// Current calendar year in Philippine time.
+const getCurrentYear = () =>
+  Number(
+    new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date())
+  );
+
 // Returns 2-decimal percentages that always sum to exactly 100.00%
 // (or all "0.00%" when there are no responses).
 const distributePct = (counts: number[]): string[] => {
@@ -189,15 +201,23 @@ const interpret = (v: number | null, legend: LegendTier[]): LegendTier | null =>
 };
 
 export default function CSMSection() {
+  const thisYear = getCurrentYear();
+
   const [offices, setOffices] = useState<Office[]>([]);
   const [officeId, setOfficeId] = useState<string>("");
-  const [dateFrom, setDateFrom] = useState<string>("");
-  const [dateTo, setDateTo] = useState<string>("");
+  // The live view always covers the current calendar year (Jan 1 - Dec 31).
+  const [dateFrom, setDateFrom] = useState<string>(`${thisYear}-01-01`);
+  const [dateTo, setDateTo] = useState<string>(`${thisYear}-12-31`);
   const [stats, setStats] = useState<CSMStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [rangeLoaded, setRangeLoaded] = useState(false);
+
+  // Archives
+  const [mode, setMode] = useState<"current" | "archive">("current");
+  const [archiveYears, setArchiveYears] = useState<ArchiveYear[]>([]);
+  const [archiveYear, setArchiveYear] = useState<number | null>(null);
+  const [noArchive, setNoArchive] = useState(false);
 
   useEffect(() => {
     fetch("/api/offices")
@@ -206,47 +226,45 @@ export default function CSMSection() {
       .catch(() => setOffices([]));
   }, []);
 
-  // Default the date range to the first -> latest response for the current
-  // office (or across all offices when none is selected), refreshed whenever
-  // the office filter changes.
   useEffect(() => {
-    let cancelled = false;
-    setRangeLoaded(false);
-    const params = new URLSearchParams();
-    if (officeId) params.set("office_id", officeId);
-
-    fetch(`/api/csm-response/date-range?${params.toString()}`)
+    fetch("/api/csm-response/archives")
       .then((r) => r.json())
       .then((res) => {
-        if (cancelled) return;
-        const range = res.data ?? {};
-        setDateFrom(range.date_from ?? "");
-        setDateTo(range.date_to ?? "");
+        const years: ArchiveYear[] = res.data ?? [];
+        setArchiveYears(years);
+        if (years.length) setArchiveYear(years[0].year);
       })
-      .catch(() => {
-        if (!cancelled) {
-          setDateFrom("");
-          setDateTo("");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setRangeLoaded(true);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [officeId]);
+      .catch(() => setArchiveYears([]));
+  }, []);
 
   const fetchStats = useCallback(async () => {
     setLoading(true);
     setError(false);
-    const params = new URLSearchParams();
-    if (officeId) params.set("office_id", officeId);
-    if (dateFrom) params.set("date_from", dateFrom);
-    if (dateTo) params.set("date_to", dateTo);
+    setNoArchive(false);
 
     try {
+      if (mode === "archive") {
+        if (archiveYear === null) {
+          setStats(null);
+          return;
+        }
+        const params = new URLSearchParams();
+        if (officeId) params.set("office_id", officeId);
+        const res = await fetch(`/api/csm-response/archives/${archiveYear}?${params.toString()}`);
+        if (res.status === 404) {
+          setStats(null);
+          setNoArchive(true);
+          return;
+        }
+        const json = await res.json();
+        setStats(json.data ?? null);
+        return;
+      }
+
+      const params = new URLSearchParams();
+      if (officeId) params.set("office_id", officeId);
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
       const res = await fetch(`/api/csm-response/stats?${params.toString()}`);
       const json = await res.json();
       setStats(json.data ?? null);
@@ -256,22 +274,31 @@ export default function CSMSection() {
     } finally {
       setLoading(false);
     }
-  }, [officeId, dateFrom, dateTo]);
+  }, [mode, archiveYear, officeId, dateFrom, dateTo]);
 
   useEffect(() => {
-    if (rangeLoaded) fetchStats();
-  }, [fetchStats, rangeLoaded]);
+    fetchStats();
+  }, [fetchStats]);
 
-  // Export works for a single office or for all offices (no office_id sent).
-  const exportCsv = useCallback(async () => {
-    if (exporting) return;
+  // Export works for a single office or for all offices (no office_id sent),
+  // for both the live year and archived years.
+const exportCsv = useCallback(async () => {
+  if (exporting || (mode === "archive" && noArchive)) return;
     setExporting(true);
     try {
       const params = new URLSearchParams();
       if (officeId) params.set("office_id", officeId);
-      if (dateFrom) params.set("date_from", dateFrom);
-      if (dateTo) params.set("date_to", dateTo);
-      const res = await fetch(`/api/csm-response/export?${params.toString()}`);
+
+      let url = "/api/csm-response/export";
+      if (mode === "archive") {
+        if (archiveYear === null) return;
+        url = `/api/csm-response/archives/${archiveYear}/export`;
+      } else {
+        if (dateFrom) params.set("date_from", dateFrom);
+        if (dateTo) params.set("date_to", dateTo);
+      }
+
+      const res = await fetch(`${url}?${params.toString()}`);
       if (!res.ok) throw new Error("CSV export failed");
       const blob = await res.blob();
       const disposition = res.headers.get("Content-Disposition");
@@ -288,14 +315,24 @@ export default function CSMSection() {
     } finally {
       setExporting(false);
     }
-  }, [officeId, dateFrom, dateTo, exporting]);
+  }, [officeId, dateFrom, dateTo, exporting, mode, archiveYear, noArchive]);
 
-  const hasFilters = Boolean(officeId || dateFrom || dateTo);
+  const hasFilters = Boolean(officeId);
   const resetFilters = () => {
-    // Clearing officeId re-triggers the date-range effect, which repopulates
-    // dateFrom/dateTo with the first->latest range across all offices.
     setOfficeId("");
+    setDateFrom(`${thisYear}-01-01`);
+    setDateTo(`${thisYear}-12-31`);
   };
+const exportDisabled =
+  mode === "archive" && (loading || noArchive || archiveYear === null);
+
+const exportDisabledReason =
+  mode !== "archive" ? undefined
+  : archiveYear === null ? "No archives yet"
+  : noArchive ? "No archived data for this office"
+  : undefined;
+
+  const archivedAt = archiveYears.find((y) => y.year === archiveYear)?.archived_at;
 
   /* SQD1-8 table computations */
   const sqd18Rows = (stats?.sqd ?? []).filter((r) => r.dim !== "sqd0");
@@ -316,6 +353,29 @@ export default function CSMSection() {
             Client Satisfaction Measurement
           </h2>
           <p className="mt-1 text-sm text-slate-500">CSM Response Data Analytics</p>
+
+          <div className="mt-3 inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+            <button
+              type="button"
+              onClick={() => setMode("current")}
+              className={`rounded-md px-3 py-1 font-medium ${
+                mode === "current" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {thisYear}
+            </button>
+            <button
+              type="button"
+              disabled={archiveYears.length === 0}
+              title={archiveYears.length === 0 ? "No archives yet" : undefined}
+              onClick={() => setMode("archive")}
+              className={`rounded-md px-3 py-1 font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+                mode === "archive" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              Archives
+            </button>
+          </div>
         </div>
 
         <FilterBar
@@ -330,12 +390,32 @@ export default function CSMSection() {
           onReset={resetFilters}
           onExport={exportCsv}
           exporting={exporting}
+          mode={mode}
+          thisYear={thisYear}
+          archiveYears={archiveYears}
+          archiveYear={archiveYear}
+          setArchiveYear={setArchiveYear}
+            exportDisabled={exportDisabled}
+  exportDisabledReason={exportDisabledReason}
         />
       </div>
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           Couldn't load CSM data. Check your connection and try again.
+        </div>
+      )}
+
+      {mode === "archive" && archiveYear !== null && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+          Read-only snapshot of {archiveYear}
+          {archivedAt ? `, archived ${new Date(archivedAt).toLocaleDateString()}` : ""}.
+        </div>
+      )}
+
+      {noArchive && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+          No archived data for this office in {archiveYear}.
         </div>
       )}
 
@@ -606,6 +686,7 @@ export default function CSMSection() {
 
 function FilterBar({
   offices, officeId, setOfficeId, dateFrom, setDateFrom, dateTo, setDateTo, onExport, exporting,
+  mode, thisYear, archiveYears, archiveYear, setArchiveYear, exportDisabled, exportDisabledReason,
 }: {
   offices: Office[];
   officeId: string;
@@ -618,6 +699,13 @@ function FilterBar({
   onReset: () => void;
   onExport: () => void;
   exporting: boolean;
+  mode: "current" | "archive";
+  thisYear: number;
+  archiveYears: ArchiveYear[];
+  archiveYear: number | null;
+  setArchiveYear: (v: number) => void;
+  exportDisabled: boolean;
+exportDisabledReason?: string;
 }) {
   const officeLabelId = useId();
   const fromLabelId = useId();
@@ -637,40 +725,67 @@ function FilterBar({
         />
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label id={fromLabelId} htmlFor="csm-date-from" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-          From
-        </label>
-        <input
-          id="csm-date-from"
-          aria-labelledby={fromLabelId}
-          type="date"
-          value={dateFrom}
-          onChange={(e) => setDateFrom(e.target.value)}
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-        />
-      </div>
+      {mode === "archive" ? (
+        <div className="flex flex-col gap-1">
+          <label htmlFor="csm-archive-year" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            Archived year
+          </label>
+          <select
+            id="csm-archive-year"
+            value={archiveYear ?? ""}
+            onChange={(e) => setArchiveYear(Number(e.target.value))}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+          >
+            {archiveYears.map((y) => (
+              <option key={y.year} value={y.year}>
+                {y.year}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1">
+            <label id={fromLabelId} htmlFor="csm-date-from" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              From
+            </label>
+            <input
+              id="csm-date-from"
+              aria-labelledby={fromLabelId}
+              type="date"
+              value={dateFrom}
+              min={`${thisYear}-01-01`}
+              max={`${thisYear}-12-31`}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            />
+          </div>
 
-      <div className="flex flex-col gap-1">
-        <label id={toLabelId} htmlFor="csm-date-to" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-          To
-        </label>
-        <input
-          id="csm-date-to"
-          aria-labelledby={toLabelId}
-          type="date"
-          value={dateTo}
-          onChange={(e) => setDateTo(e.target.value)}
-          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-        />
-      </div>
+          <div className="flex flex-col gap-1">
+            <label id={toLabelId} htmlFor="csm-date-to" className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              To
+            </label>
+            <input
+              id="csm-date-to"
+              aria-labelledby={toLabelId}
+              type="date"
+              value={dateTo}
+              min={`${thisYear}-01-01`}
+              max={`${thisYear}-12-31`}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            />
+          </div>
+        </>
+      )}
 
-      <button
-        type="button"
-        onClick={onExport}
-        disabled={exporting}
-        className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-      >
+<button
+  type="button"
+  onClick={onExport}
+  disabled={exporting || exportDisabled}
+  title={exportDisabledReason}
+  className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+>
         <Download className="h-3.5 w-3.5" />
         {exporting ? "Generating…" : "Export CSV"}
       </button>
@@ -945,26 +1060,26 @@ function StatCard({
                       />
                     ))}
                   </div>
-<p className="mt-2 flex items-baseline gap-2 text-sm">
-  {interpretation.scale ? (
-    <>
-      <span className="flex items-baseline gap-1">
-        <span className={`font-semibold tabular-nums ${interpretation.text}`}>
-          {interpretation.scale}
-        </span>
-        <span className="text-xs text-slate-400">out of 5</span>
-      </span>
-      <span className="text-slate-300" aria-hidden="true">|</span>
-      <span className={`font-semibold ${interpretation.text}`}>
-        {interpretation.rating}
-      </span>
-    </>
-  ) : (
-    <span className={`font-semibold ${interpretation.text}`}>
-      {interpretation.rating}
-    </span>
-  )}
-</p>
+                  <p className="mt-2 flex items-baseline gap-2 text-sm">
+                    {interpretation.scale ? (
+                      <>
+                        <span className="flex items-baseline gap-1">
+                          <span className={`font-semibold tabular-nums ${interpretation.text}`}>
+                            {interpretation.scale}
+                          </span>
+                          <span className="text-xs text-slate-400">out of 5</span>
+                        </span>
+                        <span className="text-slate-300" aria-hidden="true">|</span>
+                        <span className={`font-semibold ${interpretation.text}`}>
+                          {interpretation.rating}
+                        </span>
+                      </>
+                    ) : (
+                      <span className={`font-semibold ${interpretation.text}`}>
+                        {interpretation.rating}
+                      </span>
+                    )}
+                  </p>
                 </>
               );
             })()
