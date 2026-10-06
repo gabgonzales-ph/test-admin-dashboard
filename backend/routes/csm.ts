@@ -134,7 +134,15 @@ const buildCsmCsv = (
   addDemo("Customer Type", stats?.customer_type ?? [], (row) => csvTitleCase(row.client_type));
 
   // ---------- Citizen's Charter ----------
-  const addCC = (heading: string, rows: any[], labels: Record<string, string>) => {
+  // N/A and no-answer rows are excluded from the list, the total and the
+  // percentages, matching the dashboard.
+  const addCC = (
+    heading: string,
+    allRows: any[],
+    labels: Record<string, string>,
+    excluded: string[],
+  ) => {
+    const rows = allRows.filter((row) => !excluded.includes(String(row.code)));
     lines.push(csvRow([heading]));
     lines.push(csvRow(["Response", "Number of Responses Received", "Percentage (Total per CC Question)"]));
 
@@ -148,9 +156,9 @@ const buildCsmCsv = (
     lines.push(csvRow(["TOTAL", total, total === 0 ? "0.00%" : "100.00%"]));
     lines.push("");
   };
-  addCC("CC1. Which of the following describes your awareness of the Citizen’s Charter (CC)?", stats?.cc1 ?? [], CSV_CC1_LABELS);
-  addCC("CC2. If aware of the CC, would you say that this office’s CC was…", stats?.cc2 ?? [], CSV_CC2_LABELS);
-  addCC("CC3. If aware of the CC, how much did the CC help you in your transaction?", stats?.cc3 ?? [], CSV_CC3_LABELS);
+  addCC("CC1. Which of the following describes your awareness of the Citizen’s Charter (CC)?", stats?.cc1 ?? [], CSV_CC1_LABELS, ["no_answer"]);
+  addCC("CC2. If aware of the CC, would you say that this office’s CC was…", stats?.cc2 ?? [], CSV_CC2_LABELS, ["5", "no_answer"]);
+  addCC("CC3. If aware of the CC, how much did the CC help you in your transaction?", stats?.cc3 ?? [], CSV_CC3_LABELS, ["4", "no_answer"]);
 
   // ---------- SQD0 ----------
   lines.push(csvRow(["Overall Satisfaction"]));

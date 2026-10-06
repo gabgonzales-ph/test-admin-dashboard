@@ -4,21 +4,20 @@ import { useEffect, useState, useCallback, useId, useMemo, useRef } from "react"
 import { motion } from "framer-motion";
 import {
   ClipboardCheck,
-  ThumbsUp,
   Eye,
+  EyeOff,
   Users2,
   X,
   Download,
   Search,
   Check,
-  EyeOff,
 } from "lucide-react";
 
 interface Office {
   id: string;
   name: string;
   slug: string;
-    services?: string[];
+  services?: string[];
 }
 
 interface ArchiveYear {
@@ -102,6 +101,14 @@ const CC3_LABELS: Record<string, string> = {
   no_answer: "No answer",
 };
 
+// Codes left out of the CC tables and the CC results card. CC1's code 4 is a
+// real answer; CC2's N/A is 5 and CC3's N/A is 4.
+const CC_EXCLUDED: Record<"cc1" | "cc2" | "cc3", string[]> = {
+  cc1: ["no_answer"],
+  cc2: ["5", "no_answer"],
+  cc3: ["4", "no_answer"],
+};
+
 const SQD_LABELS: Record<string, string> = {
   sqd0: "Overall Satisfaction",
   sqd1: "Responsiveness",
@@ -144,13 +151,13 @@ const getCurrentYear = () =>
     new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date())
   );
 
-// Returns 2-decimal percentages that always sum to exactly 100.00%
-// (or all "0.00%" when there are no responses).
-const distributePct = (counts: number[]): string[] => {
+// Returns percentages in hundredths (4567 = 45.67%) that always sum to
+// exactly 10000, or all 0 when there are no responses.
+const distributeBp = (counts: number[]): number[] => {
   const total = counts.reduce((a, b) => a + b, 0);
-  if (total === 0) return counts.map(() => "0.00%");
+  if (total === 0) return counts.map(() => 0);
 
-  const raw = counts.map((c) => (c / total) * 10000); // hundredths of a percent
+  const raw = counts.map((c) => (c / total) * 10000);
   const base = raw.map(Math.floor);
   let leftover = 10000 - base.reduce((a, b) => a + b, 0);
 
@@ -161,16 +168,35 @@ const distributePct = (counts: number[]): string[] => {
       if (leftover-- > 0) base[i] += 1;
     });
 
-  return base.map((bp) => `${(bp / 100).toFixed(2)}%`);
+  return base;
 };
 
-/* ---------- Interpretation legends ---------- */
+// Returns 2-decimal percentages that always sum to exactly 100.00%
+// (or all "0.00%" when there are no responses).
+const distributePct = (counts: number[]): string[] => {
+  const total = counts.reduce((a, b) => a + b, 0);
+  if (total === 0) return counts.map(() => "0.00%");
+  return distributeBp(counts).map((bp) => `${(bp / 100).toFixed(2)}%`);
+};
+
+// Eligible CC answers only, with each choice's share in hundredths of a percent.
+const ccBreakdown = (rows: CCRow[], key: keyof typeof CC_EXCLUDED) => {
+  const eligible = rows.filter((r) => !CC_EXCLUDED[key].includes(r.code));
+  const total = eligible.reduce((s, r) => s + r.n, 0);
+  const bps = distributeBp(eligible.map((r) => r.n));
+  const bp: Record<string, number> = {};
+  eligible.forEach((r, i) => {
+    bp[r.code] = bps[i];
+  });
+  return { total, bp };
+};
+
+/* ---------- Interpretation legend ---------- */
 
 type LegendTier = {
   min: number;
   range: string;
   rating: string;
-  scale?: number;
   dot: string;
   text: string;
 };
@@ -182,14 +208,6 @@ const SQD0_LEGEND: LegendTier[] = [
   { min: 80, range: "80.0% – 89.9%", rating: "Satisfactory",      dot: "bg-sky-500",     text: "text-sky-600" },
   { min: 90, range: "90.0% – 94.9%", rating: "Very Satisfactory", dot: "bg-emerald-500", text: "text-emerald-600" },
   { min: 95, range: "95.0% – 100%",  rating: "Outstanding",       dot: "bg-violet-500",  text: "text-violet-600" },
-];
-
-const SQD_SCALE_LEGEND: LegendTier[] = [
-  { min: 0,  range: "Below 60.0%",  scale: 1, rating: "Strongly Disagree",          dot: "bg-red-500",     text: "text-red-600" },
-  { min: 60, range: "60.0% – 79.9%", scale: 2, rating: "Disagree",                   dot: "bg-amber-500",   text: "text-amber-600" },
-  { min: 80, range: "80.0% – 89.9%", scale: 3, rating: "Neither Agree nor Disagree", dot: "bg-sky-500",     text: "text-sky-600" },
-  { min: 90, range: "90.0% – 94.9%", scale: 4, rating: "Agree",                      dot: "bg-emerald-500", text: "text-emerald-600" },
-  { min: 95, range: "95.0% – 100%",  scale: 5, rating: "Strongly Agree",             dot: "bg-violet-500",  text: "text-violet-600" },
 ];
 
 // Uses thresholds rather than the printed ranges, so a 2-decimal value like
@@ -220,7 +238,9 @@ export default function CSMSection() {
   const [archiveYears, setArchiveYears] = useState<ArchiveYear[]>([]);
   const [archiveYear, setArchiveYear] = useState<number | null>(null);
   const [noArchive, setNoArchive] = useState(false);
-   const [showUnavailed, setShowUnavailed] = useState(false);
+
+  // Services table
+  const [showUnavailed, setShowUnavailed] = useState(false);
 
   useEffect(() => {
     fetch("/api/offices")
@@ -285,8 +305,8 @@ export default function CSMSection() {
 
   // Export works for a single office or for all offices (no office_id sent),
   // for both the live year and archived years.
-const exportCsv = useCallback(async () => {
-  if (exporting || (mode === "archive" && noArchive)) return;
+  const exportCsv = useCallback(async () => {
+    if (exporting || (mode === "archive" && noArchive)) return;
     setExporting(true);
     try {
       const params = new URLSearchParams();
@@ -326,14 +346,15 @@ const exportCsv = useCallback(async () => {
     setDateFrom(`${thisYear}-01-01`);
     setDateTo(`${thisYear}-12-31`);
   };
-const exportDisabled =
-  mode === "archive" && (loading || noArchive || archiveYear === null);
 
-const exportDisabledReason =
-  mode !== "archive" ? undefined
-  : archiveYear === null ? "No archives yet"
-  : noArchive ? "No archived data for this office"
-  : undefined;
+  const exportDisabled =
+    mode === "archive" && (loading || noArchive || archiveYear === null);
+
+  const exportDisabledReason =
+    mode !== "archive" ? undefined
+    : archiveYear === null ? "No archives yet"
+    : noArchive ? "No archived data for this office"
+    : undefined;
 
   const archivedAt = archiveYears.find((y) => y.year === archiveYear)?.archived_at;
 
@@ -348,20 +369,53 @@ const exportDisabledReason =
   const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
 
   /* Unavailed services: listed for an office, but no responses in this scope */
-const unavailed = useMemo(() => {
-  if (mode === "archive") return [];
-  const norm = (s: string) => s.trim().toLowerCase();
-  const availed = new Set((stats?.services ?? []).map((r) => norm(r.service)));
-  const scope = officeId ? offices.filter((o) => o.id === officeId) : offices;
+  const unavailed = useMemo(() => {
+    if (mode === "archive" || loading || !stats) return [];
+    const norm = (s: string) => s.trim().toLowerCase();
+    const availed = new Set((stats.services ?? []).map((r) => norm(r.service)));
+    const scope = officeId ? offices.filter((o) => o.id === officeId) : offices;
 
-  return scope
-    .flatMap((o) =>
-      (o.services ?? [])
-        .filter((s) => s && !availed.has(norm(s)))
-        .map((s) => ({ service: s, office: o.name }))
-    )
-    .sort((a, b) => a.office.localeCompare(b.office) || a.service.localeCompare(b.service));
-}, [mode, stats, offices, officeId]);
+    return scope
+      .flatMap((o) =>
+        (o.services ?? [])
+          .filter((s) => s && !availed.has(norm(s)))
+          .map((s) => ({ service: s, office: o.name }))
+      )
+      .sort((a, b) => a.office.localeCompare(b.office) || a.service.localeCompare(b.service));
+  }, [mode, loading, stats, offices, officeId]);
+
+  /* CC results card: eligible answers only; N/A and no-answer are excluded */
+  const cc1 = ccBreakdown(stats?.cc1 ?? [], "cc1");
+  const cc2 = ccBreakdown(stats?.cc2 ?? [], "cc2");
+  const cc3 = ccBreakdown(stats?.cc3 ?? [], "cc3");
+  const bpPct = (bp: number) => fmtPct(bp / 100);
+  const awareBp = (cc1.bp["1"] ?? 0) + (cc1.bp["2"] ?? 0) + (cc1.bp["3"] ?? 0);
+
+  const ccItems: CCItem[] = [
+    {
+      label: "Awareness",
+      value: cc1.total === 0 ? null : bpPct(awareBp),
+      tooltipTitle: "How this is computed",
+      lines: [
+        { label: CC1_LABELS["1"], value: bpPct(cc1.bp["1"] ?? 0) },
+        { label: CC1_LABELS["2"], value: bpPct(cc1.bp["2"] ?? 0) },
+        { label: CC1_LABELS["3"], value: bpPct(cc1.bp["3"] ?? 0) },
+      ],
+      sum: { label: "Sum", value: bpPct(awareBp) },
+    },
+    {
+      label: "Visibility",
+      value: cc2.total === 0 ? null : bpPct(cc2.bp["1"] ?? 0),
+      tooltipTitle: "How this is computed",
+      lines: [{ label: CC2_LABELS["1"], value: bpPct(cc2.bp["1"] ?? 0) }],
+    },
+    {
+      label: "Helpfulness",
+      value: cc3.total === 0 ? null : bpPct(cc3.bp["1"] ?? 0),
+      tooltipTitle: "How this is computed",
+      lines: [{ label: CC3_LABELS["1"], value: bpPct(cc3.bp["1"] ?? 0) }],
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -414,8 +468,8 @@ const unavailed = useMemo(() => {
           archiveYears={archiveYears}
           archiveYear={archiveYear}
           setArchiveYear={setArchiveYear}
-            exportDisabled={exportDisabled}
-  exportDisabledReason={exportDisabledReason}
+          exportDisabled={exportDisabled}
+          exportDisabledReason={exportDisabledReason}
         />
       </div>
 
@@ -439,7 +493,7 @@ const unavailed = useMemo(() => {
       )}
 
       {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
           index={0}
           icon={ClipboardCheck}
@@ -447,6 +501,8 @@ const unavailed = useMemo(() => {
           label="Total responses"
           value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
         />
+
+        {/* Temporarily hidden. Re-add ThumbsUp to the lucide-react import to restore.
         <StatCard
           index={1}
           icon={ThumbsUp}
@@ -455,15 +511,18 @@ const unavailed = useMemo(() => {
           value={loading ? null : fmtPct(stats?.overall_satisfaction_pct ?? null)}
           legend={SQD0_LEGEND}
           interpretation={loading ? null : interpret(stats?.overall_satisfaction_pct ?? null, SQD0_LEGEND)}
-        />
+        /> */}
+
+        <CCStatCard index={1} items={ccItems} loading={loading} />
+
         <StatCard
           index={2}
           icon={ClipboardCheck}
           tone="sky"
           label="Total overall score (SQD1-8)"
           value={loading ? null : fmtPct(stats?.sqd1_8_overall_score ?? null)}
-          legend={SQD_SCALE_LEGEND}
-          interpretation={loading ? null : interpret(stats?.sqd1_8_overall_score ?? null, SQD_SCALE_LEGEND)}
+          legend={SQD0_LEGEND}
+          interpretation={loading ? null : interpret(stats?.sqd1_8_overall_score ?? null, SQD0_LEGEND)}
         />
       </div>
 
@@ -491,9 +550,9 @@ const unavailed = useMemo(() => {
       {/* Citizen's Charter awareness */}
       <Card title="Citizen's Charter" icon={Eye}>
         <div className="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0">
-          <CCTable heading="CC1. Awareness" rows={stats?.cc1 ?? []} labels={CC1_LABELS} loading={loading} />
-          <CCTable heading="CC2. Visibility" rows={stats?.cc2 ?? []} labels={CC2_LABELS} loading={loading} />
-          <CCTable heading="CC3. Helpfulness" rows={stats?.cc3 ?? []} labels={CC3_LABELS} loading={loading} />
+          <CCTable heading="CC1. Awareness" rows={stats?.cc1 ?? []} labels={CC1_LABELS} loading={loading} excluded={CC_EXCLUDED.cc1} />
+          <CCTable heading="CC2. Visibility" rows={stats?.cc2 ?? []} labels={CC2_LABELS} loading={loading} excluded={CC_EXCLUDED.cc2} />
+          <CCTable heading="CC3. Helpfulness" rows={stats?.cc3 ?? []} labels={CC3_LABELS} loading={loading} excluded={CC_EXCLUDED.cc3} />
         </div>
       </Card>
 
@@ -638,112 +697,111 @@ const unavailed = useMemo(() => {
         </div>
       </Card>
 
-
-{/* Services table */}
-<Card
-  title="Services Availed"
-  icon={ClipboardCheck}
-  action={
-    mode === "current" && (
-      <button
-        type="button"
-        onClick={() => setShowUnavailed((v) => !v)}
-        disabled={loading}
-        aria-expanded={showUnavailed}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-      >
-        {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-        {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
-        {!loading && (
-          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
-            {unavailed.length}
-          </span>
-        )}
-      </button>
-    )
-  }
->
-  <div className="-mx-6 overflow-x-auto px-6">
-    <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
-      <colgroup>
-        <col />
-        <col className="w-32" />
-        <col className="w-32" />
-        <col className="w-32" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Service</th>
-          <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">No. of Times Availed</th>
-          <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
-          <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall Rating</th>
-        </tr>
-      </thead>
-      <tbody>
-        {loading ? (
-          <SkeletonRows cols={4} rows={4} />
-        ) : services.length === 0 ? (
-          <EmptyRow cols={4} label="No service data yet" />
-        ) : (
-          services.map((r, i) => (
-            <tr key={r.service} className="hover:bg-slate-50">
-              <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
-              <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
-              <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
-              <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
-                <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
-                  {fmtPct(r.overall_rating ?? 0)}
+      {/* Services table */}
+      <Card
+        title="Services Availed"
+        icon={ClipboardCheck}
+        action={
+          mode === "current" && (
+            <button
+              type="button"
+              onClick={() => setShowUnavailed((v) => !v)}
+              disabled={loading}
+              aria-expanded={showUnavailed}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            >
+              {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
+              {!loading && (
+                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+                  {unavailed.length}
                 </span>
-              </td>
-            </tr>
-          ))
-        )}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">TOTAL</td>
-          <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-            {loading ? null : svcTotal}
-          </td>
-          <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
-            {loading ? null : svcTotal === 0 ? "0.00%" : "100.00%"}
-          </td>
-          <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
-            {loading ? null : (
-              <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.overall_satisfaction_pct ?? 0)}`}>
-                {fmtPct(stats?.overall_satisfaction_pct ?? 0)}
-              </span>
-            )}
-          </td>
-        </tr>
-      </tfoot>
-    </table>
-  </div>
+              )}
+            </button>
+          )
+        }
+      >
+        <div className="-mx-6 overflow-x-auto px-6">
+          <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+            <colgroup>
+              <col />
+              <col className="w-32" />
+              <col className="w-32" />
+              <col className="w-32" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Service</th>
+                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">No. of Times Availed</th>
+                <th scope="col" className="border-b border-slate-200 px-2 py-2.5 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall (%)</th>
+                <th scope="col" className="border-b border-slate-200 py-2.5 pl-2 text-right text-xs font-semibold uppercase tracking-wide text-slate-500">Overall Rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <SkeletonRows cols={4} rows={4} />
+              ) : services.length === 0 ? (
+                <EmptyRow cols={4} label="No service data yet" />
+              ) : (
+                services.map((r, i) => (
+                  <tr key={r.service} className="hover:bg-slate-50">
+                    <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
+                    <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
+                    <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
+                    <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
+                        {fmtPct(r.overall_rating ?? 0)}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td className="border-t-2 border-slate-300 py-2.5 pr-4 font-semibold text-slate-900">TOTAL</td>
+                <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+                  {loading ? null : svcTotal}
+                </td>
+                <td className="border-t-2 border-slate-300 px-2 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+                  {loading ? null : svcTotal === 0 ? "0.00%" : "100.00%"}
+                </td>
+                <td className="border-t-2 border-slate-300 py-2.5 pl-2 text-right">
+                  {loading ? null : (
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.overall_satisfaction_pct ?? 0)}`}>
+                      {fmtPct(stats?.overall_satisfaction_pct ?? 0)}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
-  {showUnavailed && mode === "current" && (
-    <motion.div
-      initial={{ opacity: 0, y: -4 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4"
-    >
-      <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        Unavailed services ({unavailed.length})
-      </p>
-      {unavailed.length === 0 ? (
-        <p className="text-sm text-slate-400">Every listed service has at least one response.</p>
-      ) : (
-        <ul className="divide-y divide-slate-200/70">
-          {unavailed.map((u) => (
-            <li key={`${u.office}-${u.service}`} className="flex items-baseline justify-between gap-4 py-2 text-sm">
-              <span className="text-slate-700">{u.service}</span>
-              {!officeId && <span className="shrink-0 text-xs text-slate-400">{u.office}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </motion.div>
-  )}
-</Card>
+        {showUnavailed && mode === "current" && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4"
+          >
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Unavailed services ({unavailed.length})
+            </p>
+            {unavailed.length === 0 ? (
+              <p className="text-sm text-slate-400">Every listed service has at least one response.</p>
+            ) : (
+              <ul className="divide-y divide-slate-200/70">
+                {unavailed.map((u, i) => (
+                  <li key={`${u.office}-${u.service}-${i}`} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+                    <span className="text-slate-700">{u.service}</span>
+                    {!officeId && <span className="shrink-0 text-xs text-slate-400">{u.office}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </motion.div>
+        )}
+      </Card>
     </div>
   );
 }
@@ -771,7 +829,7 @@ function FilterBar({
   archiveYear: number | null;
   setArchiveYear: (v: number) => void;
   exportDisabled: boolean;
-exportDisabledReason?: string;
+  exportDisabledReason?: string;
 }) {
   const officeLabelId = useId();
   const fromLabelId = useId();
@@ -845,13 +903,13 @@ exportDisabledReason?: string;
         </>
       )}
 
-<button
-  type="button"
-  onClick={onExport}
-  disabled={exporting || exportDisabled}
-  title={exportDisabledReason}
-  className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
->
+      <button
+        type="button"
+        onClick={onExport}
+        disabled={exporting || exportDisabled}
+        title={exportDisabledReason}
+        className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+      >
         <Download className="h-3.5 w-3.5" />
         {exporting ? "Generating…" : "Export CSV"}
       </button>
@@ -897,7 +955,6 @@ function OfficeCombobox({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
- 
 
   // Keep the visible text in sync with the selected office whenever it
   // changes externally (e.g. reset filters) and the dropdown isn't open.
@@ -1127,25 +1184,10 @@ function StatCard({
                       />
                     ))}
                   </div>
-                  <p className="mt-2 flex items-baseline gap-2 text-sm">
-                    {interpretation.scale ? (
-                      <>
-                        <span className="flex items-baseline gap-1">
-                          <span className={`font-semibold tabular-nums ${interpretation.text}`}>
-                            {interpretation.scale}
-                          </span>
-                          <span className="text-xs text-slate-400">out of 5</span>
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">|</span>
-                        <span className={`font-semibold ${interpretation.text}`}>
-                          {interpretation.rating}
-                        </span>
-                      </>
-                    ) : (
-                      <span className={`font-semibold ${interpretation.text}`}>
-                        {interpretation.rating}
-                      </span>
-                    )}
+                  <p className="mt-2 text-sm">
+                    <span className={`font-semibold ${interpretation.text}`}>
+                      {interpretation.rating}
+                    </span>
                   </p>
                 </>
               );
@@ -1176,13 +1218,7 @@ function StatCard({
                   }`}
                 >
                   <span className="flex items-center gap-2 font-medium text-slate-700">
-                    {l.scale ? (
-                      <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold text-white ${l.dot}`}>
-                        {l.scale}
-                      </span>
-                    ) : (
-                      <span className={`h-2 w-2 rounded-full ${l.dot}`} />
-                    )}
+                    <span className={`h-2 w-2 rounded-full ${l.dot}`} />
                     {l.rating}
                   </span>
                   <span className="shrink-0 tabular-nums text-slate-500">{l.range}</span>
@@ -1192,6 +1228,80 @@ function StatCard({
           </ul>
         </div>
       )}
+    </motion.div>
+  );
+}
+
+/* ---------- CC results stat card ---------- */
+
+type CCItem = {
+  label: string;
+  value: string | null;
+  tooltipTitle: string;
+  lines: { label: string; value: string }[];
+  sum?: { label: string; value: string };
+};
+
+// One card, three rows. Each row's tooltip is absolutely positioned, so it
+// overlaps the rows below it and never changes the card's height.
+function CCStatCard({ index, items, loading }: { index: number; items: CCItem[]; loading: boolean }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: index * 0.05 }}
+      className="relative flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+    >
+      <div className="mb-2 flex items-center gap-2">
+        <div className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+          <Eye className="h-4 w-4" />
+        </div>
+        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+          Citizen&apos;s Charter
+        </p>
+      </div>
+
+      <div className="flex flex-1 flex-col">
+        {items.map((item) => (
+          <div
+            key={item.label}
+            tabIndex={0}
+            className="group/row relative -mx-5 flex flex-1 cursor-help items-center justify-between border-t border-slate-100 px-5 py-1 transition-colors hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50"
+          >
+            <span className="text-xs text-slate-500">{item.label}</span>
+            {loading ? (
+              <div className="h-5 w-16 animate-pulse rounded-md bg-slate-100" />
+            ) : (
+              <span className="text-xl font-semibold leading-6 tabular-nums text-slate-900">
+                {item.value ?? "—"}
+              </span>
+            )}
+
+            <div
+              role="tooltip"
+              className="pointer-events-none absolute left-3 right-3 top-full z-30 mt-1 translate-y-1 rounded-xl border border-slate-200 bg-white p-3.5 opacity-0 shadow-lg transition-all duration-150 group-hover/row:translate-y-0 group-hover/row:opacity-100 group-focus-visible/row:translate-y-0 group-focus-visible/row:opacity-100"
+            >
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                {item.tooltipTitle}
+              </p>
+              <ul className="space-y-1">
+                {item.lines.map((l) => (
+                  <li key={l.label} className="flex items-baseline justify-between gap-3 text-xs text-slate-600">
+                    <span>{l.label}</span>
+                    <span className="shrink-0 tabular-nums text-slate-900">{l.value}</span>
+                  </li>
+                ))}
+              </ul>
+              {item.sum && (
+                <div className="mt-2 flex items-baseline justify-between border-t border-slate-200 pt-2 text-xs font-semibold text-slate-900">
+                  <span>{item.sum.label}</span>
+                  <span className="tabular-nums">{item.sum.value}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
     </motion.div>
   );
 }
@@ -1286,10 +1396,22 @@ function DemoTable({
 /* ---------- Citizen's Charter table ---------- */
 
 function CCTable({
-  heading, rows, labels, loading,
-}: { heading: string; rows: { code: string; n: number }[]; labels: Record<string, string>; loading: boolean }) {
-  const total = rows.reduce((sum, r) => sum + r.n, 0);
-  const pcts = distributePct(rows.map((r) => r.n));
+  heading, rows, labels, loading, excluded,
+}: {
+  heading: string;
+  rows: { code: string; n: number }[];
+  labels: Record<string, string>;
+  loading: boolean;
+  excluded: string[];
+}) {
+  // N/A and no-answer rows are left out of the list, the total and the percentages.
+  const eligible = rows.filter((r) => !excluded.includes(r.code));
+  const hidden = rows
+    .filter((r) => excluded.includes(r.code))
+    .reduce((sum, r) => sum + r.n, 0);
+  const total = eligible.reduce((sum, r) => sum + r.n, 0);
+  const pcts = distributePct(eligible.map((r) => r.n));
+
   return (
     <div className="px-0 py-4 first:pl-0 last:pr-0 md:px-5 md:py-0">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</p>
@@ -1299,11 +1421,11 @@ function CCTable({
             <div key={i} className="h-6 w-full animate-pulse rounded bg-slate-100" />
           ))}
         </div>
-      ) : rows.length === 0 ? (
+      ) : eligible.length === 0 ? (
         <p className="py-4 text-sm text-slate-400">No data</p>
       ) : (
         <div className="space-y-2.5">
-          {rows.map((r, i) => {
+          {eligible.map((r, i) => {
             const p = total === 0 ? 0 : (r.n / total) * 100;
             return (
               <div key={r.code}>
@@ -1325,6 +1447,9 @@ function CCTable({
               {total} <span className="font-normal text-slate-500">({total === 0 ? "0.00%" : "100.00%"})</span>
             </span>
           </div>
+          {hidden > 0 && (
+            <p className="text-[11px] text-slate-400">{hidden} N/A or unanswered excluded</p>
+          )}
         </div>
       )}
     </div>
