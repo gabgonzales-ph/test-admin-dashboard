@@ -253,6 +253,38 @@ export const csmStatsRoute = new Elysia().get(
     }),
   }
 )
+
+  .get(
+  "/csm-response/logs",
+  async ({ query, set }) => {
+    const { office_id, date_from, date_to, limit, cursor_created_at, cursor_id } = query;
+
+    const { data, error } = await supabase.rpc("csm_response_logs", {
+      p_office_id: office_id || null,
+      p_date_from: date_from || null,
+      p_date_to: date_to || null,
+      p_limit: limit ?? 20,
+      p_cursor_created_at: cursor_created_at || null,
+      p_cursor_id: cursor_id || null,
+    });
+
+    if (error) {
+      set.status = 500;
+      return errorResponse("CSM_LOGS_FAILED", error.message);
+    }
+    return successResponse(data);
+  },
+  {
+    query: t.Object({
+      office_id: t.Optional(t.String({ format: "uuid" })),
+      date_from: t.Optional(t.String({ format: "date" })),
+      date_to: t.Optional(t.String({ format: "date" })),
+      limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+      cursor_created_at: t.Optional(t.String()),
+      cursor_id: t.Optional(t.Numeric()),
+    }),
+  }
+)
   .get(
   "/csm-response/export",
   async ({ query, set }) => {
