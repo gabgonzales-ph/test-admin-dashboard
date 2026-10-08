@@ -9,7 +9,11 @@ const nextConfig: NextConfig = {
   // throw, it can silently produce corrupted/artifacted image output
   // instead. Keeping it external ensures it's loaded via plain
   // require()/node_modules at runtime, same as local dev.
-  serverExternalPackages: ['sharp'],
+  //
+  // exceljs (CSM Excel template export) is kept external for the same
+  // reason: it relies on dynamic requires and Node streams that bundlers
+  // can mangle, so it is loaded from node_modules at runtime.
+  serverExternalPackages: ['sharp', 'exceljs'],
 
   images: {
     remotePatterns: [{ protocol: 'https', hostname: '**' }],

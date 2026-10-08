@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import { ClipboardCheck, Eye, EyeOff, List, Users2 } from "lucide-react";
 
-import { CSMHeader } from "./csm/header";
+import { CSMHeader, type ExportFormat } from "./csm/header";
 import { StatCard, CCStatCard } from "./csm/statcards";
 import { Card, DemoTable, CCTable, SkeletonRows, EmptyRow } from "./csm/tables";
 import { LogsSidebar } from "./csm/logs";
@@ -47,6 +47,7 @@ export default function CSMSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Archives
   const [mode, setMode] = useState<Mode>("current");
@@ -127,37 +128,59 @@ export default function CSMSection() {
   }, [fetchStats]);
 
   // Export works for a single office or for all offices (no office_id sent),
-  // for both the live year and archived years.
-  const exportCsv = useCallback(async () => {
+  // for both the live year and archived years, as CSV or the Excel template.
+  const exportFile = useCallback(async (format: ExportFormat) => {
     if (exporting || (mode === "archive" && noArchive)) return;
     setExporting(true);
+    setExportError(null);
+    const kind = format === "excel" ? "Excel template" : "CSV file";
     try {
       const params = new URLSearchParams();
       if (officeId) params.set("office_id", officeId);
 
-      let url = "/api/csm-response/export";
+      const suffix = format === "excel" ? "/excel" : "";
+      let url = `/api/csm-response/export${suffix}`;
       if (mode === "archive") {
         if (archiveYear === null) return;
-        url = `/api/csm-response/archives/${archiveYear}/export`;
+        url = `/api/csm-response/archives/${archiveYear}/export${suffix}`;
       } else {
         if (dateFrom) params.set("date_from", dateFrom);
         if (dateTo) params.set("date_to", dateTo);
       }
 
       const res = await fetch(`${url}?${params.toString()}`);
-      if (!res.ok) throw new Error("CSV export failed");
+      if (!res.ok) {
+        // Surface the server's message (e.g. template unavailable) when present.
+        let message = `Couldn't generate the ${kind}. Please try again.`;
+        try {
+          const body = await res.json();
+          // Accepts { error: { message } }, { message } or { error: "..." }.
+          const serverMessage =
+            body?.error?.message ?? body?.message ?? (typeof body?.error === "string" ? body.error : null);
+          if (typeof serverMessage === "string" && serverMessage) message = serverMessage;
+        } catch {
+          /* non-JSON error body: keep the default message */
+        }
+        throw new Error(message);
+      }
+
       const blob = await res.blob();
       const disposition = res.headers.get("Content-Disposition");
       const match = disposition?.match(/filename="([^"]+)"/);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = match?.[1] ?? "CSM_Tally_Sheet.csv";
+      link.download =
+        match?.[1] ?? (format === "excel" ? "CSM_Tally_Sheet.xlsx" : "CSM_Tally_Sheet.csv");
       document.body.appendChild(link);
       link.click();
       link.remove();
       URL.revokeObjectURL(link.href);
-    } catch {
-      setError(true);
+    } catch (err) {
+      setExportError(
+        err instanceof Error && err.message
+          ? err.message
+          : `Couldn't generate the ${kind}. Please try again.`
+      );
     } finally {
       setExporting(false);
     }
@@ -298,7 +321,7 @@ export default function CSMSection() {
           setDateFrom={setDateFrom}
           dateTo={dateTo}
           setDateTo={setDateTo}
-          onExport={exportCsv}
+          onExport={exportFile}
           exporting={exporting}
           mode={mode}
           setMode={setMode}
@@ -313,6 +336,22 @@ export default function CSMSection() {
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             Couldn't load CSM data. Check your connection and try again.
+          </div>
+        )}
+
+        {exportError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <span>{exportError}</span>
+            <button
+              type="button"
+              onClick={() => setExportError(null)}
+              className="shrink-0 font-medium underline underline-offset-2 hover:text-red-900"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 

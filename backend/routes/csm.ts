@@ -1,8 +1,11 @@
 import { Elysia, t } from "elysia";
 import { supabase } from "@/backend/config/database";
 import { successResponse, errorResponse } from "@/backend/utils/response";
+import { buildCsmXlsx, CsmTemplateError } from "@/backend/utils/csmExcel";
 
 const ALL_OFFICES_NAME = "City Government of San Pablo";
+const XLSX_CONTENT_TYPE =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 const csvEscape = (value: unknown) => {
   const text = value == null ? "" : String(value);
@@ -205,6 +208,57 @@ const buildCsmCsv = (
 const safeName = (name: string) =>
   name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "Office";
 
+// Resolves the office name for an export: the all-offices label when no office
+// is selected, otherwise the office's name (or notFound for an unknown id).
+const resolveOfficeName = async (
+  officeId: string | undefined,
+): Promise<{ ok: true; name: string } | { ok: false }> => {
+  if (!officeId) return { ok: true, name: ALL_OFFICES_NAME };
+  const { data: office, error } = await supabase
+    .from("offices").select("name").eq("id", officeId).single();
+  return error || !office ? { ok: false } : { ok: true, name: office.name };
+};
+
+// Builds the Excel tally sheet and wraps it in a download response. A missing or
+// unrecognised template is reported with a clear message rather than a generic failure.
+const xlsxExportResponse = async (
+  set: { status?: number | string },
+  args: {
+    officeName: string;
+    dateFrom: string;
+    dateTo: string;
+    year: number;
+    stats: unknown;
+  },
+) => {
+  try {
+    const buffer = await buildCsmXlsx({
+      officeName: args.officeName,
+      dateFrom: args.dateFrom,
+      dateTo: args.dateTo,
+      stats: args.stats,
+    });
+    const filename = `CSM_Tally_Sheet_${safeName(args.officeName)}_${args.year}.xlsx`;
+    return new Response(new Uint8Array(buffer), {
+      status: 200,
+      headers: {
+        "Content-Type": XLSX_CONTENT_TYPE,
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (err) {
+    set.status = 500;
+    if (err instanceof CsmTemplateError) {
+      return errorResponse("CSM_EXPORT_TEMPLATE_UNAVAILABLE", err.message);
+    }
+    return errorResponse(
+      "CSM_EXPORT_FAILED",
+      err instanceof Error ? err.message : "Excel export failed.",
+    );
+  }
+};
+
 export const csmStatsRoute = new Elysia().get(
   "/csm-response/date-range",
   async ({ query, set }) => {
@@ -332,6 +386,49 @@ export const csmStatsRoute = new Elysia().get(
     }),
   }
 )
+  // Excel template export (same scope and statistics as the CSV export).
+  .get(
+  "/csm-response/export/excel",
+  async ({ query, set }) => {
+    const { office_id, date_from, date_to } = query;
+
+    const office = await resolveOfficeName(office_id);
+    if (!office.ok) {
+      set.status = 404;
+      return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
+    }
+
+    // The live scope is always the current calendar year.
+    const year = currentYearPH();
+    const effectiveDateFrom = date_from ?? `${year}-01-01`;
+    const effectiveDateTo = date_to ?? `${year}-12-31`;
+
+    const { data, error } = await supabase.rpc("csm_response_stats", {
+      p_office_id: office_id || null,
+      p_date_from: effectiveDateFrom,
+      p_date_to: effectiveDateTo,
+    });
+    if (error) {
+      set.status = 500;
+      return errorResponse("CSM_EXPORT_FAILED", error.message);
+    }
+
+    return xlsxExportResponse(set, {
+      officeName: office.name,
+      dateFrom: effectiveDateFrom,
+      dateTo: effectiveDateTo,
+      year: Number(effectiveDateFrom.slice(0, 4)) || year,
+      stats: data,
+    });
+  },
+  {
+    query: t.Object({
+      office_id: t.Optional(t.String({ format: "uuid" })),
+      date_from: t.Optional(t.String({ format: "date" })),
+      date_to: t.Optional(t.String({ format: "date" })),
+    }),
+  }
+)
   // ---------- Archives ----------
   .get(
   "/csm-response/archives",
@@ -402,6 +499,44 @@ export const csmStatsRoute = new Elysia().get(
     set.headers["Content-Disposition"] = `attachment; filename="CSM_Tally_Sheet_${safeName(officeName)}_${from}_${to}.csv"`;
     set.headers["Cache-Control"] = "no-store";
     return csv;
+  },
+  {
+    params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
+    query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
+  }
+)
+  // Excel template export for an archived year (same template and builder as live).
+  .get(
+  "/csm-response/archives/:year/export/excel",
+  async ({ params, query, set }) => {
+    const { office_id } = query;
+
+    const office = await resolveOfficeName(office_id);
+    if (!office.ok) {
+      set.status = 404;
+      return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
+    }
+
+    const { data, error } = await supabase.rpc("csm_archive_get", {
+      p_year: params.year,
+      p_office_id: office_id || null,
+    });
+    if (error) {
+      set.status = 500;
+      return errorResponse("CSM_EXPORT_FAILED", error.message);
+    }
+    if (!data) {
+      set.status = 404;
+      return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
+    }
+
+    return xlsxExportResponse(set, {
+      officeName: office.name,
+      dateFrom: `${params.year}-01-01`,
+      dateTo: `${params.year}-12-31`,
+      year: params.year,
+      stats: data,
+    });
   },
   {
     params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),

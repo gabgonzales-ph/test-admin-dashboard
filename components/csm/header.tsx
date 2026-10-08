@@ -1,10 +1,21 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, Download, Search, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Search,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import type { ArchiveYear, Mode, Office } from "./shared";
 
 /* ---------- Header: title, year/archives toggle and filters ---------- */
+
+export type ExportFormat = "csv" | "excel";
 
 export type FilterBarProps = {
   offices: Office[];
@@ -14,7 +25,7 @@ export type FilterBarProps = {
   setDateFrom: (v: string) => void;
   dateTo: string;
   setDateTo: (v: string) => void;
-  onExport: () => void;
+  onExport: (format: ExportFormat) => void;
   exporting: boolean;
   mode: Mode;
   thisYear: number;
@@ -146,16 +157,162 @@ export function FilterBar({
         </>
       )}
 
+      <ExportMenu
+        onExport={onExport}
+        exporting={exporting}
+        disabled={exportDisabled}
+        disabledReason={exportDisabledReason}
+      />
+    </div>
+  );
+}
+
+/* ---------- Export dropdown ---------- */
+
+const EXPORT_OPTIONS: { format: ExportFormat; label: string; icon: LucideIcon }[] = [
+  { format: "csv", label: "CSV File", icon: FileText },
+  { format: "excel", label: "Excel Template", icon: FileSpreadsheet },
+];
+
+function ExportMenu({
+  onExport, exporting, disabled, disabledReason,
+}: {
+  onExport: (format: ExportFormat) => void;
+  exporting: boolean;
+  disabled: boolean;
+  disabledReason?: string;
+}) {
+  const menuId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [open, setOpen] = useState(false);
+
+  const isDisabled = exporting || disabled;
+
+  const focusItem = useCallback((index: number) => {
+    const last = EXPORT_OPTIONS.length - 1;
+    const i = Math.max(0, Math.min(index, last));
+    // Wait for the menu to mount before moving focus into it.
+    requestAnimationFrame(() => itemRefs.current[i]?.focus());
+  }, []);
+
+  const closeMenu = useCallback((returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) buttonRef.current?.focus();
+  }, []);
+
+  // Close if the button becomes disabled (e.g. an export starts).
+  useEffect(() => {
+    if (isDisabled && open) setOpen(false);
+  }, [isDisabled, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const handleButtonKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (isDisabled) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setOpen(true);
+      focusItem(0);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setOpen(true);
+      focusItem(EXPORT_OPTIONS.length - 1);
+    } else if (e.key === "Escape" && open) {
+      e.preventDefault();
+      closeMenu(false);
+    }
+  };
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const current = itemRefs.current.findIndex((el) => el === document.activeElement);
+    const count = EXPORT_OPTIONS.length;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      focusItem((current + 1) % count);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      focusItem(current <= 0 ? count - 1 : current - 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      focusItem(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      focusItem(count - 1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu(true);
+    } else if (e.key === "Tab") {
+      // Let focus move on naturally; just dismiss the menu.
+      setOpen(false);
+    }
+  };
+
+  const choose = (format: ExportFormat) => {
+    closeMenu(true);
+    onExport(format);
+  };
+
+  return (
+    <div ref={containerRef} className="relative mt-5 self-center">
       <button
+        ref={buttonRef}
         type="button"
-        onClick={onExport}
-        disabled={exporting || exportDisabled}
-        title={exportDisabledReason}
-        className="mt-5 flex items-center gap-1.5 self-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={handleButtonKeyDown}
+        disabled={isDisabled}
+        title={disabledReason}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
       >
         <Download className="h-3.5 w-3.5" />
-        {exporting ? "Generating…" : "Export CSV"}
+        {exporting ? "Generating…" : "Export"}
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
       </button>
+
+      {open && (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label="Export format"
+          onKeyDown={handleMenuKeyDown}
+          className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
+        >
+          {EXPORT_OPTIONS.map((opt, i) => {
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.format}
+                ref={(el) => { itemRefs.current[i] = el; }}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                onClick={() => choose(opt.format)}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 focus:bg-emerald-50 focus:text-emerald-700 focus:outline-none"
+              >
+                <Icon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
