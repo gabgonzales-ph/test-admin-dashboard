@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { motion } from "framer-motion";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ClipboardCheck, Eye, EyeOff, List, Users2 } from "lucide-react";
 
 import { CSMHeader, type ExportFormat } from "./csm/header";
 import { StatCard, CCStatCard } from "./csm/statcards";
 import { Card, DemoTable, CCTable, SkeletonRows, EmptyRow } from "./csm/tables";
-import { LogsSidebar } from "./csm/logs";
+import { LogsPanel } from "./csm/logs";
 import {
   AGE_LABELS,
   CC1_LABELS,
@@ -65,6 +66,7 @@ export default function CSMSection() {
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState(false);
   const logsBtnRef = useRef<HTMLButtonElement>(null);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     fetch("/api/offices")
@@ -232,6 +234,7 @@ export default function CSMSection() {
   useEffect(() => {
     if (showLogs) {
       setLogs([]);
+      setLogsCursor(null);
       fetchLogs(null);
     }
   }, [showLogs, fetchLogs]);
@@ -240,6 +243,16 @@ export default function CSMSection() {
   useEffect(() => {
     if (mode === "archive") setShowLogs(false);
   }, [mode]);
+
+  // Prevent the page behind the sidebar from scrolling while it is open.
+  useEffect(() => {
+    if (!showLogs) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [showLogs]);
 
   const closeLogs = useCallback(() => {
     setShowLogs(false);
@@ -383,6 +396,7 @@ export default function CSMSection() {
                   type="button"
                   onClick={() => setShowLogs(true)}
                   aria-label="View recent responses"
+                  aria-haspopup="dialog"
                   title="View recent responses"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                 >
@@ -694,23 +708,38 @@ export default function CSMSection() {
         </Card>
       </div>
 
-      {/* Recent responses sidebar: a sibling of the spaced content, so the
-          space-y margins can't shift the overlay. */}
-      {showLogs && mode === "current" && (
-        <div className="absolute inset-0 z-40">
-          <div className="absolute inset-0 bg-slate-900/30" onClick={closeLogs} aria-hidden="true" />
-          <LogsSidebar
-            rows={logs}
-            loading={logsLoading}
-            error={logsError}
-            hasMore={Boolean(logsCursor)}
-            showOffice={!officeId}
-            scopeLabel={scopeLabel}
-            onLoadMore={() => logsCursor && fetchLogs(logsCursor)}
-            onClose={closeLogs}
-          />
-        </div>
-      )}
+      {/* Recent responses sidebar. Rendered in a portal on document.body so no
+          transformed or overflow-clipped ancestor can break its fixed,
+          full-viewport positioning. The panel itself is the right-side drawer. */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {showLogs && mode === "current" && (
+              <div key="logs-overlay" className="fixed inset-0 z-50">
+                <motion.div
+                  className="absolute inset-0 bg-slate-900/30"
+                  onClick={closeLogs}
+                  aria-hidden="true"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
+                />
+                <LogsPanel
+                  rows={logs}
+                  loading={logsLoading}
+                  error={logsError}
+                  hasMore={Boolean(logsCursor)}
+                  showOffice={!officeId}
+                  scopeLabel={scopeLabel}
+                  onLoadMore={() => logsCursor && fetchLogs(logsCursor)}
+                  onBack={closeLogs}
+                />
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

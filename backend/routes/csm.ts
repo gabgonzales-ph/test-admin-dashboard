@@ -1,5 +1,5 @@
 import { Elysia, t } from "elysia";
-import { supabase } from "@/backend/config/database";
+import { supabase, authenticatedSupabase } from "@/backend/config/database";
 import { successResponse, errorResponse } from "@/backend/utils/response";
 import { buildCsmXlsx, CsmTemplateError } from "@/backend/utils/csmExcel";
 
@@ -313,7 +313,7 @@ export const csmStatsRoute = new Elysia().get(
   async ({ query, set }) => {
     const { office_id, date_from, date_to, limit, cursor_created_at, cursor_id } = query;
 
-    const { data, error } = await supabase.rpc("csm_response_logs", {
+    const { data, error } = await authenticatedSupabase.rpc("csm_response_logs", {
       p_office_id: office_id || null,
       p_date_from: date_from || null,
       p_date_to: date_to || null,
