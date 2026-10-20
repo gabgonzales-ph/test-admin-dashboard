@@ -13,6 +13,7 @@ import { GenerateQr } from "./ui/qrmodal";
 import { downloadQrs } from "./ui/qrdownload";
 import { RankingView } from "./ui/ranking";
 import { InsightsPanel } from "./ui/insights";
+import { InsightsFab } from "./ui/InsightsFab";
 
 import {
   AGE_LABELS, CC1_LABELS, CC2_LABELS, CC3_LABELS, CC_EXCLUDED, SQD0_LEGEND, SQD_COLUMNS, SQD_LABELS,
@@ -459,11 +460,6 @@ const closeInsights = useCallback(() => {
           exportDisabledReason={exportDisabledReason}
             hideOffice={view === "ranking"}      // was: view === "ranking" || restricted
   lockOffice={restricted}
-            onOpenInsights={openInsights}
-          insightsOpen={showInsights}
-          insightsDisabled={mode === "archive"}
-          insightsDisabledReason="Not available for archived years."
-          insightsButtonRef={insightsBtnRef}
         />
 
         {error && (
@@ -795,6 +791,18 @@ const closeInsights = useCallback(() => {
           </>
         )}
       </div>
+
+      {typeof document !== "undefined" &&
+        createPortal(
+          <InsightsFab
+            onOpen={openInsights}
+            open={showInsights}
+            disabled={mode === "archive"}
+            disabledReason="Not available for archived years."
+            buttonRef={insightsBtnRef}
+          />,
+          document.body
+        )}
 
       {typeof document !== "undefined" &&
         createPortal(

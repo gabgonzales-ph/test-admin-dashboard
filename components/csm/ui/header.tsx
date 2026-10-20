@@ -11,7 +11,6 @@ import {
   QrCode,
   Search,
   X,
-  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import type { ArchiveYear, Mode, Office } from "../shared";
@@ -42,11 +41,6 @@ export type FilterBarProps = {
   // Hides the office combobox (ranking view, or a user locked to one office).
   hideOffice?: boolean;
   lockOffice?: boolean;
-    onOpenInsights: () => void;
-  insightsOpen: boolean;
-  insightsDisabled: boolean;
-  insightsDisabledReason?: string;
-  insightsButtonRef?: React.RefObject<HTMLButtonElement | null>;
 };
 
 export function CSMHeader({
@@ -132,11 +126,6 @@ export function FilterBar({
   exportDisabledReason,
   hideOffice = false,
   lockOffice = false,
-  onOpenInsights,
-  insightsOpen,
-  insightsDisabled,
-  insightsDisabledReason,
-  insightsButtonRef,
 }: FilterBarProps) {
   const officeLabelId = useId();
   const fromLabelId = useId();
@@ -225,21 +214,6 @@ export function FilterBar({
           </div>
         </>
       )}
-
-            <button
-        ref={insightsButtonRef}
-        type="button"
-        onClick={onOpenInsights}
-        disabled={insightsDisabled}
-        aria-haspopup="dialog"
-        aria-expanded={insightsOpen}
-        title={insightsDisabled ? insightsDisabledReason : undefined}
-        className="mt-5 flex items-center gap-1.5 self-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-      >
-        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-        Insights
-      </button>
-
 
       <ExportMenu
         onExport={onExport}

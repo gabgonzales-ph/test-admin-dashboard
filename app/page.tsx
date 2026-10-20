@@ -147,14 +147,14 @@ isTwoFactorEnabled={user?.twoFactorEnabled ?? false}
               />
             </div>
           </div>
-          <div className="px-4 pb-8">
+          <div className=" px-7 pb-8">
             <motion.div
               key={activeSection}
               initial="hidden"
               animate="visible"
               variants={fadeInUp}
               transition={{ duration: 0.5, staggerChildren: 0.1 }}
-              className="max-w-7xl mx-auto"
+              className="max-w-8xl mx-auto"
             >
               {renderContent()}
             </motion.div>
