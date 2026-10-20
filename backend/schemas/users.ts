@@ -35,6 +35,7 @@ export const CreateUserSchema = z.object({
   password: z.string().min(6),
   role: z.string().min(1).max(50),
   permissions: z.array(z.enum(SECTION_KEYS)).default([]),
+  office: z.string().min(1),
 });
 
 export const UpdateUserSchema = z.object({
@@ -42,6 +43,8 @@ export const UpdateUserSchema = z.object({
   role: z.string().min(1).max(50).optional(),
   permissions: z.array(z.enum(SECTION_KEYS)).optional(),
   is_active: z.boolean().optional(),
+    office: z.string().min(1).optional(),
+
 });
 
 export const LoginSchema = z.object({

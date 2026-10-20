@@ -23,6 +23,17 @@ import { SECTION_KEYS } from '@/backend/schemas/users'
 
 const SECTIONS_T = t.Array(t.String())
 const ROLE_T = t.Union([t.Literal('admin'), t.Literal('staff')])
+const OFFICE_T = t.String({ minLength: 1, maxLength: 200 })
+
+// Columns returned for a user. `office` is the office slug.
+const USER_COLUMNS =
+  'user_id, username, role, office, permissions, is_active, last_login, created_at, updated_at'
+
+async function assertOfficeExists(slug: string) {
+  const { data } = await authenticatedSupabase
+    .from('offices').select('slug').eq('slug', slug).maybeSingle()
+  if (!data) throwValidationError('Selected office does not exist')
+}
 
 export const userRoutes = new Elysia()
   .use(errorHandler)
@@ -34,7 +45,7 @@ export const userRoutes = new Elysia()
 
     const { data, error } = await authenticatedSupabase
       .from('user_accounts')
-      .select('user_id, username, role, permissions, is_active, last_login, created_at, updated_at')
+      .select(USER_COLUMNS)
       .eq('user_id', user.userId)
       .single()
 
@@ -169,7 +180,7 @@ export const userRoutes = new Elysia()
 
     let dataQuery = authenticatedSupabase
       .from('user_accounts')
-      .select('user_id, username, role, permissions, is_active, last_login, created_at, updated_at')
+      .select(USER_COLUMNS)
       .order('created_at', { ascending: false })
       .range(from, to)
 
@@ -190,7 +201,7 @@ export const userRoutes = new Elysia()
       const userId = parseInt(params.id)
       const { data, error } = await authenticatedSupabase
         .from('user_accounts')
-        .select('user_id, username, role, permissions, is_active, last_login, created_at, updated_at')
+        .select(USER_COLUMNS)
         .eq('user_id', userId)
         .single()
 
@@ -208,7 +219,7 @@ export const userRoutes = new Elysia()
     async ({ body, user }) => {
       assertUser(user)
 
-      const { username, password, role, permissions } = body
+      const { username, password, role, permissions, office } = body
 
       const { data: existing } = await authenticatedSupabase
         .from('user_accounts')
@@ -216,6 +227,8 @@ export const userRoutes = new Elysia()
         .eq('username', username)
 
       if (existing && existing.length > 0) throwValidationError('Username already exists')
+
+      await assertOfficeExists(office)
 
       const passwordHash = await hashPassword(password)
       const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions ?? [])]
@@ -227,15 +240,19 @@ export const userRoutes = new Elysia()
           username,
           password_hash: passwordHash,
           role,
+          office,
           permissions: finalPermissions,
           is_active: true,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
-        .select('user_id, username, role, permissions, is_active, created_at')
+        .select('user_id, username, role, office, permissions, is_active, created_at')
         .single()
 
-      if (error || !data) throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
+      if (error || !data) {
+        console.error('[CREATE USER] Failed to insert user_accounts:', error)
+        throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
+      }
 
       // 2. Provision ba_user
       // ba_user columns are camelCase: emailVerified, isActive, createdAt, updatedAt.
@@ -250,6 +267,7 @@ export const userRoutes = new Elysia()
           emailVerified: true,
           username,
           role,
+          office,
           permissions: finalPermissions,
           isActive: true,
         })
@@ -287,6 +305,7 @@ export const userRoutes = new Elysia()
         created_by: user.userId,
         username,
         role,
+        office,
         permissions: finalPermissions,
       })
 
@@ -297,20 +316,21 @@ export const userRoutes = new Elysia()
         username: t.String({ minLength: 3, maxLength: 100 }),
         password: t.String({ minLength: 6 }),
         role: ROLE_T,
+        office: OFFICE_T,
         permissions: t.Optional(SECTIONS_T),
       }),
     },
   )
 
   // ─── Update user ─────────────────────────────────────────────────────────────
-  // Syncs role/permissions/is_active changes to ba_user as well.
+  // Syncs role/permissions/office/is_active changes to ba_user as well.
   .patch(
     '/users/:id',
     async ({ params, body, user }) => {
       assertUser(user)
       const userId = parseInt(params.id)
 
-      const { username, role, permissions, is_active } = body
+      const { username, role, permissions, office, is_active } = body
 
       const { data: currentUser, error: fetchError } = await authenticatedSupabase
         .from('user_accounts')
@@ -332,6 +352,10 @@ export const userRoutes = new Elysia()
       const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
       if (username !== undefined)     updateData.username    = username
       if (role !== undefined)         updateData.role        = role
+      if (office !== undefined) {
+        await assertOfficeExists(office)
+        updateData.office = office
+      }
       if (permissions !== undefined) {
         const effectiveRole = role ?? currentUser!.role
         updateData.permissions = effectiveRole === 'admin' ? [...SECTION_KEYS] : permissions
@@ -342,17 +366,18 @@ export const userRoutes = new Elysia()
         .from('user_accounts')
         .update(updateData)
         .eq('user_id', userId)
-        .select('user_id, username, role, permissions, is_active, updated_at')
+        .select('user_id, username, role, office, permissions, is_active, updated_at')
         .single()
 
       if (error || !data) throw new AppError('Failed to update user', 'INTERNAL_ERROR', 500)
 
-      // Sync changes to ba_user so active sessions reflect updated role/permissions.
+      // Sync changes to ba_user so active sessions reflect updated role/permissions/office.
       // ba_user columns are camelCase; updatedAt is handled by a DB trigger.
       if (currentUser!.ba_user_id) {
         const baUpdate: Record<string, unknown> = {}
         if (username !== undefined)     baUpdate.username    = username
         if (role !== undefined)         baUpdate.role        = role
+        if (office !== undefined)       baUpdate.office      = office
         if (updateData.permissions)     baUpdate.permissions = updateData.permissions
         if (is_active !== undefined)    baUpdate.isActive    = is_active
 
@@ -377,7 +402,7 @@ export const userRoutes = new Elysia()
 
       await auditHelpers.logUserAction(user.userId, 'UPDATE', 'user_account', userId, {
         updated_by: user.userId,
-        changes: { username, role, permissions, is_active },
+        changes: { username, role, office, permissions, is_active },
       })
 
       return successResponse(data, 'User updated successfully')
@@ -387,6 +412,7 @@ export const userRoutes = new Elysia()
       body: t.Object({
         username:    t.Optional(t.String({ minLength: 3, maxLength: 100 })),
         role:        t.Optional(ROLE_T),
+        office:      t.Optional(OFFICE_T),
         permissions: t.Optional(SECTIONS_T),
         is_active:   t.Optional(t.Boolean()),
       }),

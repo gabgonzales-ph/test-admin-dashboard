@@ -56,7 +56,7 @@ export default function Sidebar({
     { id: 'forms',             name: 'Forms',  icon: ClipboardList, permissionKey: 'downloadable-forms' },
     { id: 'publications',      name: 'Publications',        icon: Briefcase,     permissionKey: 'publications'       },
     { id: 'chatbot',           name: 'Chatbot',             icon: Bot,           permissionKey: 'chatbot'            },
-    { id: 'csm',               name: 'Client Satisfaction', icon: ClipboardCheck, permissionKey: 'csm'               },
+    { id: 'csm',               name: 'CSMR', icon: ClipboardCheck, permissionKey: 'csm'               },
     { id: 'categories',        name: 'Categories',          icon: FolderTree,    permissionKey: 'categories'         },
     { id: 'activity-logs',     name: 'Activity Logs',       icon: Activity,      permissionKey: 'activity-logs'      },
     { id: 'users',             name: 'User Management',     icon: UserCog,       permissionKey: 'user-management'    },

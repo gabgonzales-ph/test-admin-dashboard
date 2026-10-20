@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback,  useMemo, useRef} from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus,
@@ -19,6 +19,8 @@ import {
   AlertCircle,
   AlertTriangle,
   Lock,
+  Building2,
+  Check,
 } from 'lucide-react';
 import {
   useGetUsers,
@@ -44,6 +46,12 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   'user-management':    'User Management',
 };
 
+interface OfficeOption {
+  id: string;
+  name: string;
+  slug: string;
+}
+
 interface User {
   user_id: number;
   username: string;
@@ -53,6 +61,7 @@ interface User {
   last_login: string | null;
   created_at: string;
   updated_at: string;
+    office: string | null; // office slug
 }
 
 interface UserFormData {
@@ -61,6 +70,7 @@ interface UserFormData {
   role: string;
   permissions: SectionKey[];
   is_active?: boolean;
+    office: string; // office slug, '' = not chosen yet
 }
 
 interface GetUsersParams {
@@ -151,6 +161,117 @@ function PermissionsDropdown({
   );
 }
 
+// ─── Office select dropdown ─────────────────────────────────────────────────
+
+function OfficeSelect({
+  offices, value, onChange, loading, invalid = false,
+}: {
+  offices: OfficeOption[];
+  value: string;
+  onChange: (slug: string) => void;
+  loading: boolean;
+  invalid?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selected = offices.find((o) => o.slug === value) ?? null;
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? offices.filter((o) => o.name.toLowerCase().includes(q)) : offices;
+  }, [offices, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery('');
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setOpen(false); setQuery(''); }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const choose = (slug: string) => {
+    onChange(slug);
+    setOpen(false);
+    setQuery('');
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`w-full flex items-center justify-between gap-2 px-4 py-2.5 bg-white border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors ${
+          invalid ? 'border-red-400' : 'border-gray-300'
+        }`}
+      >
+        <span className={`truncate ${selected ? 'text-gray-800' : 'text-gray-400'}`}>
+          {loading ? 'Loading offices...' : selected ? selected.name : 'Select an office...'}
+        </span>
+        {open ? <ChevronUp size={16} className="text-gray-400 shrink-0" /> : <ChevronDown size={16} className="text-gray-400 shrink-0" />}
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            className="absolute z-50 w-full mt-1.5 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden"
+          >
+            <div className="relative border-b border-gray-100">
+              <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                autoFocus
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search offices..."
+                aria-label="Search offices"
+                className="w-full pl-9 pr-4 py-2.5 text-sm text-gray-700 focus:outline-none"
+              />
+            </div>
+            <ul role="listbox" className="max-h-52 overflow-y-auto py-1">
+              {results.length === 0 ? (
+                <li className="px-4 py-3 text-sm text-gray-400">No offices match</li>
+              ) : (
+                results.map((o) => (
+                  <li
+                    key={o.id}
+                    role="option"
+                    aria-selected={o.slug === value}
+                    onMouseDown={(e) => { e.preventDefault(); choose(o.slug); }}
+                    className={`flex items-center justify-between gap-2 px-4 py-2 text-sm cursor-pointer ${
+                      o.slug === value ? 'bg-emerald-50 text-emerald-700' : 'text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span className="truncate">{o.name}</span>
+                    {o.slug === value && <Check size={14} className="shrink-0 text-emerald-600" />}
+                  </li>
+                ))
+              )}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function UsersSection() {
@@ -175,6 +296,7 @@ export default function UsersSection() {
     password: '',
     role: '',
     permissions: [],
+     office: '',
     is_active: true,
   });
 
@@ -203,31 +325,34 @@ export default function UsersSection() {
     if (canManageUsers) loadUsers();
   }, [canManageUsers, loadUsers]);
 
-  const openCreateModal = () => {
-    setModalMode('create');
-    setFormData({ username: '', password: '', role: '', permissions: [], is_active: true });
-    setSelectedUser(null);
-    setIsModalOpen(true);
-  };
+const openCreateModal = () => {
+  setModalMode('create');
+  setFormData({ username: '', password: '', role: '', permissions: [], office: '', is_active: true });
+  setOfficeError(false);
+  setSelectedUser(null);
+  setIsModalOpen(true);
+};
 
-  const openEditModal = (user: User) => {
-    setModalMode('edit');
-    setFormData({
-      username: user.username,
-      role: user.role,
-      permissions: (user.permissions ?? []) as SectionKey[],
-      is_active: user.is_active,
-    });
-    setSelectedUser(user);
-    setIsModalOpen(true);
-  };
+const openEditModal = (user: User) => {
+  setModalMode('edit');
+  setFormData({
+    username: user.username,
+    role: user.role,
+    permissions: (user.permissions ?? []) as SectionKey[],
+    office: user.office ?? '',
+    is_active: user.is_active,
+  });
+  setOfficeError(false);
+  setSelectedUser(user);
+  setIsModalOpen(true);
+};
 
-  const openPasswordModal = (user: User) => {
-    setModalMode('password');
-    setFormData({ username: user.username, password: '', role: user.role, permissions: [] });
-    setSelectedUser(user);
-    setIsModalOpen(true);
-  };
+const openPasswordModal = (user: User) => {
+  setModalMode('password');
+  setFormData({ username: user.username, password: '', role: user.role, permissions: [], office: user.office ?? '' });
+  setSelectedUser(user);
+  setIsModalOpen(true);
+};
 
   const closeModal = useCallback(() => {
     setIsModalOpen(false);
@@ -235,6 +360,25 @@ export default function UsersSection() {
     setPendingAction(null);
     setAuthPassword('');
   }, []);
+
+  const [offices, setOffices] = useState<OfficeOption[]>([]);
+const [officesLoading, setOfficesLoading] = useState(true);
+const [officeError, setOfficeError] = useState(false);
+
+useEffect(() => {
+  fetch('/api/offices')
+    .then((r) => r.json())
+    .then((res) =>
+      setOffices(
+        ((res.data ?? []) as OfficeOption[]).sort((a, b) => a.name.localeCompare(b.name))
+      )
+    )
+    .catch(() => setOffices([]))
+    .finally(() => setOfficesLoading(false));
+}, []);
+
+const officeName = (slug: string | null) =>
+  slug ? offices.find((o) => o.slug === slug)?.name ?? slug : null;
 
 const handleSubmit = useCallback(async (e: React.FormEvent) => {
   e.preventDefault();
@@ -252,6 +396,12 @@ const handleSubmit = useCallback(async (e: React.FormEvent) => {
     return;
   }
 
+  if (!formData.office) {
+  setOfficeError(true);
+  return;
+}
+setOfficeError(false);
+
   if (modalMode === 'create') {
     setPendingAction({
       label: 'create this user',
@@ -261,6 +411,7 @@ const handleSubmit = useCallback(async (e: React.FormEvent) => {
           password: formData.password!,
           role: formData.role,
           permissions: formData.permissions,
+          office: formData.office,
         });
         if (success) { setIsModalOpen(false); loadUsers(); }
       },
@@ -273,6 +424,7 @@ const handleSubmit = useCallback(async (e: React.FormEvent) => {
           username: formData.username,
           role: formData.role,
           permissions: formData.permissions,
+           office: formData.office,
           is_active: formData.is_active,
         });
         if (success) { setIsModalOpen(false); loadUsers(); }
@@ -391,6 +543,7 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                   <tr className="bg-gray-50 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                     <th className="px-4 py-3">User</th>
                     <th className="px-4 py-3">Role</th>
+                    <th className="px-4 py-3">Office</th>
                     <th className="px-4 py-3">Section Access</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Last Login</th>
@@ -412,6 +565,20 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-xs text-gray-600">
+  {user.office ? (
+    <span className="inline-flex items-center gap-1.5">
+      <Building2 size={12} className="shrink-0 text-gray-400" />
+      <span className="truncate max-w-[220px]" title={officeName(user.office) ?? undefined}>
+        {officeName(user.office)}
+      </span>
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 text-amber-600 font-medium">
+      <AlertTriangle size={12} /> Not assigned
+    </span>
+  )}
+</td>
+                      <td className="px-4 py-3 text-xs text-gray-600">
                         {user.role === 'admin' ? (
                           <span className="italic text-gray-400">All sections</span>
                         ) : (user.permissions ?? []).length === 0 ? (
@@ -427,6 +594,7 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                           </span>
                         )}
                       </td>
+
                       <td className="px-4 py-3">
                         {user.is_active ? (
                           <span className="inline-flex items-center gap-1 text-xs text-green-700 font-medium">
@@ -578,6 +746,32 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                         <option value="staff">Staff</option>
                       </select>
                     </div>
+
+<div>
+  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+    Office <span className="text-red-400">*</span>
+  </label>
+  <OfficeSelect
+    offices={offices}
+    value={formData.office}
+    loading={officesLoading}
+    invalid={officeError}
+    onChange={(slug) => { setFormData({ ...formData, office: slug }); setOfficeError(false); }}
+  />
+  {officeError && (
+    <p className="flex items-center gap-1.5 text-xs text-red-600 mt-1.5">
+      <AlertCircle size={12} className="shrink-0" />
+      Select the office this user belongs to.
+    </p>
+  )}
+  {modalMode === 'edit' && !selectedUser?.office && !officeError && (
+    <p className="flex items-center gap-1.5 text-xs text-amber-600 mt-1.5">
+      <AlertTriangle size={12} className="shrink-0" />
+      No office assigned yet. This user can&apos;t use Client Satisfaction until you set one.
+    </p>
+  )}
+</div>
+
 
                     <div>
                       <div className="flex items-center justify-between mb-1.5">

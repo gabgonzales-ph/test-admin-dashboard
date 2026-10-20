@@ -45,7 +45,8 @@ export interface User {
   is_active?: boolean
   last_login?: string
   created_at?: string
-  twoFactorEnabled?: boolean  // add this
+  twoFactorEnabled?: boolean  
+  office: string | null
 }
 
 export type TwoFactorState =
@@ -243,6 +244,7 @@ interface SessionUserWithExtras {
   twoFactorEnabled?: boolean  // add this
   createdAt?: string | Date
   updatedAt?: string | Date
+  office?: string | null
 }
 
 function mapSessionUser(u: SessionUserWithExtras): User {
@@ -254,5 +256,6 @@ function mapSessionUser(u: SessionUserWithExtras): User {
     is_active: u.is_active ?? true,
     twoFactorEnabled: u.twoFactorEnabled ?? false,  // add this
     created_at: typeof u.createdAt === 'string' ? u.createdAt : u.createdAt?.toISOString(),
+    office: u.office ?? null,
   }
 }

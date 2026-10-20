@@ -1,6 +1,6 @@
 // backend/middleware/auth.ts
 // Replaces JWT verifyToken with BetterAuth session lookup.
-// The AuthUser shape is identical to before — no changes needed in routes.
+// Resolves the user's database ID and assigned office.
 
 import { Elysia } from 'elysia'
 import { auth, type AuthUser } from '@/lib/auth'
@@ -10,8 +10,16 @@ import type { SectionKey } from '@/backend/schemas/users'
 
 export type { AuthUser }
 
-export function assertUser(user: AuthUser | null | undefined): asserts user is AuthUser {
-  if (!user) throw new AppError('Unauthorized', 'AUTHENTICATION_ERROR', 401)
+export function assertUser(
+  user: AuthUser | null | undefined,
+): asserts user is AuthUser {
+  if (!user) {
+    throw new AppError(
+      'Unauthorized',
+      'AUTHENTICATION_ERROR',
+      401,
+    )
+  }
 }
 
 export function isAdmin(user: AuthUser): boolean {
@@ -22,15 +30,17 @@ export function isAdmin(user: AuthUser): boolean {
 
 export const authMiddleware = new Elysia({ name: 'auth' })
   .derive({ as: 'global' }, async ({ request }) => {
-
     let session: Awaited<ReturnType<typeof auth.api.getSession>> = null
 
     try {
-      session = await auth.api.getSession({ headers: request.headers })
+      session = await auth.api.getSession({
+        headers: request.headers,
+      })
     } catch (err) {
-      // getSession throws when BETTER_AUTH_SECRET is missing/wrong or the
-      // token is malformed. Treat as unauthenticated rather than crashing.
+      // Treat invalid sessions or Better Auth configuration errors
+      // as unauthenticated rather than crashing the request.
       console.error('[AUTH] getSession error:', err)
+
       return { user: null as AuthUser | null }
     }
 
@@ -39,50 +49,74 @@ export const authMiddleware = new Elysia({ name: 'auth' })
     }
 
     const baUser = session.user as typeof session.user & {
-      username:    string
-      role:        string
+      username: string
+      role: string
       permissions: string[]
-      isActive:    boolean   // better-auth camelCases additionalFields on the session
+      isActive: boolean
     }
 
-    // Guard: block inactive users even with a valid session
+    // Block inactive users even if they have a valid session.
     if (baUser.isActive === false) {
       console.warn('[AUTH] user is inactive:', baUser.username)
+
       return { user: null as AuthUser | null }
     }
 
-    let userId: number
+    let account: {
+      userId: number
+      office: string | null
+    }
+
     try {
-      userId = await resolveUserId(baUser.username)
+      account = await resolveAccount(baUser.username)
     } catch (err) {
-      console.error('[AUTH] resolveUserId failed for', baUser.username, err)
+      console.error(
+        '[AUTH] resolveAccount failed for',
+        baUser.username,
+        err,
+      )
+
       return { user: null as AuthUser | null }
     }
 
     const user: AuthUser = {
-      userId,
-      username:    baUser.username,
-      role:        baUser.role        ?? 'uploader',
+      userId: account.userId,
+      username: baUser.username,
+      role: baUser.role ?? 'uploader',
       permissions: baUser.permissions ?? [],
+      office: account.office,
     }
 
-    return { user, authenticatedSupabase }
+    return {
+      user,
+      authenticatedSupabase,
+    }
   })
 
-// ── userId resolution ──────────────────────────────────────────────────────────
+// ── Account resolution ─────────────────────────────────────────────────────────
 
-async function resolveUserId(username: string): Promise<number> {
+async function resolveAccount(username: string): Promise<{
+  userId: number
+  office: string | null
+}> {
   const { data, error } = await authenticatedSupabase
     .from('user_accounts')
-    .select('user_id')
+    .select('user_id, office')
     .eq('username', username)
     .single()
 
   if (error || !data) {
-    throw new AppError('User account not found', 'AUTHENTICATION_ERROR', 401)
+    throw new AppError(
+      'User account not found',
+      'AUTHENTICATION_ERROR',
+      401,
+    )
   }
 
-  return data.user_id
+  return {
+    userId: data.user_id as number,
+    office: (data.office ?? null) as string | null,
+  }
 }
 
 // ── Guards ─────────────────────────────────────────────────────────────────────
@@ -92,7 +126,12 @@ export const requireAuth = () =>
     .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       if (!ctx.user) {
         ctx.set.status = 401
-        throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
+
+        throw new AppError(
+          'Authentication required',
+          'AUTHENTICATION_ERROR',
+          401,
+        )
       }
     })
 
@@ -101,11 +140,22 @@ export const requireAdmin = () =>
     .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       if (!ctx.user) {
         ctx.set.status = 401
-        throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
+
+        throw new AppError(
+          'Authentication required',
+          'AUTHENTICATION_ERROR',
+          401,
+        )
       }
+
       if (!isAdmin(ctx.user)) {
         ctx.set.status = 403
-        throw new AppError('Access denied. Admin role required.', 'AUTHORIZATION_ERROR', 403)
+
+        throw new AppError(
+          'Access denied. Admin role required.',
+          'AUTHORIZATION_ERROR',
+          403,
+        )
       }
     })
 
@@ -114,12 +164,21 @@ export const requirePermission = (section: SectionKey) =>
     .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       if (!ctx.user) {
         ctx.set.status = 401
-        throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
+
+        throw new AppError(
+          'Authentication required',
+          'AUTHENTICATION_ERROR',
+          401,
+        )
       }
+
       if (isAdmin(ctx.user)) return
+
       const permissions: string[] = ctx.user.permissions ?? []
+
       if (!permissions.includes(section)) {
         ctx.set.status = 403
+
         throw new AppError(
           `Access denied. Required permission: ${section}`,
           'AUTHORIZATION_ERROR',
@@ -133,11 +192,19 @@ export const requireAdminOrPublisher = () =>
     .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       if (!ctx.user) {
         ctx.set.status = 401
-        throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
+
+        throw new AppError(
+          'Authentication required',
+          'AUTHENTICATION_ERROR',
+          401,
+        )
       }
+
       const role: string = ctx.user.role
+
       if (role !== 'admin' && role !== 'publisher') {
         ctx.set.status = 403
+
         throw new AppError(
           'Access denied. Admin or Publisher role required.',
           'AUTHORIZATION_ERROR',
@@ -151,11 +218,19 @@ export const requireAdminOrUploader = () =>
     .onBeforeHandle({ as: 'scoped' }, (ctx: any) => {
       if (!ctx.user) {
         ctx.set.status = 401
-        throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
+
+        throw new AppError(
+          'Authentication required',
+          'AUTHENTICATION_ERROR',
+          401,
+        )
       }
+
       const role: string = ctx.user.role
+
       if (role !== 'admin' && role !== 'uploader') {
         ctx.set.status = 403
+
         throw new AppError(
           'Access denied. Admin or Uploader role required.',
           'AUTHORIZATION_ERROR',
@@ -165,3 +240,4 @@ export const requireAdminOrUploader = () =>
     })
 
 export const requireAnyRole = requireAuth
+

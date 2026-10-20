@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { Eye } from "lucide-react";
-import type { CCItem, LegendTier } from "./shared";
+import type { CCItem, LegendTier } from "./ui/shared";
 
 /* ---------- Stat card ---------- */
 
@@ -14,7 +14,7 @@ const STAT_TONES: Record<string, string> = {
 };
 
 export function StatCard({
-  index, icon: Icon, tone, label, value, legend, interpretation, action,
+  index, icon: Icon, tone, label, value, legend, interpretation, action, footer,
 }: {
   index: number;
   icon: React.ElementType;
@@ -24,6 +24,7 @@ export function StatCard({
   legend?: LegendTier[];
   interpretation?: LegendTier | null;
   action?: React.ReactNode;
+  footer?: React.ReactNode; // pinned to the bottom of the card
 }) {
   const showLegend = Boolean(legend);
 
@@ -33,7 +34,7 @@ export function StatCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.05 }}
       tabIndex={showLegend ? 0 : undefined}
-      className={`group relative rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
+      className={`group relative flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
         showLegend
           ? "cursor-help transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30"
           : ""
@@ -41,7 +42,7 @@ export function StatCard({
     >
       {action && <div className="absolute right-3 top-3">{action}</div>}
 
-      <div className={`mb-3 inline-flex h-9 w-9 items-center justify-center rounded-xl ${STAT_TONES[tone]}`}>
+      <div className={`mb-3 inline-flex h-9 w-9 items-center justify-center self-start rounded-xl ${STAT_TONES[tone]}`}>
         <Icon className="h-4.5 w-4.5" />
       </div>
       <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
@@ -84,6 +85,8 @@ export function StatCard({
           )}
         </div>
       )}
+
+      {footer && <div className="mt-auto pt-4">{footer}</div>}
 
       {/* Legend tooltip */}
       {legend && (

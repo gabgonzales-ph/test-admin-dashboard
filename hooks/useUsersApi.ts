@@ -37,6 +37,7 @@ export function useCreateUser() {
     password: string;
     role: string;
     permissions: SectionKey[];
+    office: string
   }) => {
     return apiRequest('/users', {
       method: 'POST',
@@ -52,6 +53,7 @@ export function useUpdateUser() {
     role?: string;
     permissions?: SectionKey[];
     is_active?: boolean;
+    office?: string
   }) => {
     return apiRequest(`/users/${userId}`, {
       method: 'PATCH',

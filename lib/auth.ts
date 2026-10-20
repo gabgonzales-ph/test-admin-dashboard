@@ -26,6 +26,7 @@ user: {
     permissions:      { type: 'string[]', required: true, defaultValue: [] },
     is_active:        { type: 'boolean', required: true,  defaultValue: true },
     twoFactorEnabled: { type: 'boolean', required: false, defaultValue: false },
+    office: { type: "string", required: false, input: false },
   },
 },
   session: {
@@ -119,4 +120,5 @@ export interface AuthUser {
   username: string
   role: string
   permissions: string[]
+    office: string | null 
 }

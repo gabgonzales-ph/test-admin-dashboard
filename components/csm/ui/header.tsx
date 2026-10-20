@@ -7,15 +7,19 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Lock,
+  QrCode,
   Search,
   X,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import type { ArchiveYear, Mode, Office } from "./shared";
+import type { ArchiveYear, Mode, Office } from "../shared";
 
 /* ---------- Header: title, year/archives toggle and filters ---------- */
 
 export type ExportFormat = "csv" | "excel";
+type MenuAction = ExportFormat | "qr";
 
 export type FilterBarProps = {
   offices: Office[];
@@ -26,6 +30,7 @@ export type FilterBarProps = {
   dateTo: string;
   setDateTo: (v: string) => void;
   onExport: (format: ExportFormat) => void;
+  onGenerateQr: () => void;
   exporting: boolean;
   mode: Mode;
   thisYear: number;
@@ -34,6 +39,14 @@ export type FilterBarProps = {
   setArchiveYear: (v: number) => void;
   exportDisabled: boolean;
   exportDisabledReason?: string;
+  // Hides the office combobox (ranking view, or a user locked to one office).
+  hideOffice?: boolean;
+  lockOffice?: boolean;
+    onOpenInsights: () => void;
+  insightsOpen: boolean;
+  insightsDisabled: boolean;
+  insightsDisabledReason?: string;
+  insightsButtonRef?: React.RefObject<HTMLButtonElement | null>;
 };
 
 export function CSMHeader({
@@ -48,7 +61,7 @@ export function CSMHeader({
         <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
           Client Satisfaction Measurement
         </h2>
-        <p className="mt-1 text-md text-slate-500">CSM Response Data Analytics</p>
+        <p className="mt-1 text-md text-slate-500">CSM Responses Data Analytics</p>
 
         <div className="mt-3 inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
           <button
@@ -69,7 +82,7 @@ export function CSMHeader({
               mode === "archive" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
-            Archives
+            History
           </button>
         </div>
       </div>
@@ -79,29 +92,85 @@ export function CSMHeader({
   );
 }
 
+/* ---------- Month helpers ---------- */
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+// "all", "01"-"12", or "custom" when From/To were edited by hand.
+function monthValue(from: string, to: string, year: number): string {
+  if (from === `${year}-01-01` && to === `${year}-12-31`) return "all";
+  for (let m = 1; m <= 12; m++) {
+    const mm = String(m).padStart(2, "0");
+    const last = new Date(year, m, 0).getDate();
+    if (from === `${year}-${mm}-01` && to === `${year}-${mm}-${last}`) return mm;
+  }
+  return "custom";
+}
+
 /* ---------- Filter bar ---------- */
 
 export function FilterBar({
-  offices, officeId, setOfficeId, dateFrom, setDateFrom, dateTo, setDateTo, onExport, exporting,
-  mode, thisYear, archiveYears, archiveYear, setArchiveYear, exportDisabled, exportDisabledReason,
+  offices,
+  officeId,
+  setOfficeId,
+  dateFrom,
+  setDateFrom,
+  dateTo,
+  setDateTo,
+  onExport,
+  onGenerateQr,
+  exporting,
+  mode,
+  thisYear,
+  archiveYears,
+  archiveYear,
+  setArchiveYear,
+  exportDisabled,
+  exportDisabledReason,
+  hideOffice = false,
+  lockOffice = false,
+  onOpenInsights,
+  insightsOpen,
+  insightsDisabled,
+  insightsDisabledReason,
+  insightsButtonRef,
 }: FilterBarProps) {
   const officeLabelId = useId();
   const fromLabelId = useId();
   const toLabelId = useId();
 
+  const currentMonth = monthValue(dateFrom, dateTo, thisYear);
+
+  const onMonthChange = (v: string) => {
+    if (v === "all") {
+      setDateFrom(`${thisYear}-01-01`);
+      setDateTo(`${thisYear}-12-31`);
+    } else {
+      const last = new Date(thisYear, Number(v), 0).getDate();
+      setDateFrom(`${thisYear}-${v}-01`);
+      setDateTo(`${thisYear}-${v}-${last}`);
+    }
+  };
+
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-      <div className="flex flex-col gap-1">
-        <label id={officeLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-          Office
-        </label>
-        <OfficeCombobox
-          labelId={officeLabelId}
-          offices={offices}
-          officeId={officeId}
-          setOfficeId={setOfficeId}
-        />
-      </div>
+      {!hideOffice && (
+        <div className="flex flex-col gap-1">
+          <label id={officeLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            Office
+          </label>
+          <OfficeCombobox
+            labelId={officeLabelId}
+            offices={offices}
+            officeId={officeId}
+            setOfficeId={setOfficeId}
+            locked={lockOffice}
+          />
+        </div>
+      )}
 
       {mode === "archive" ? (
         <div className="flex flex-col gap-1">
@@ -157,11 +226,27 @@ export function FilterBar({
         </>
       )}
 
+            <button
+        ref={insightsButtonRef}
+        type="button"
+        onClick={onOpenInsights}
+        disabled={insightsDisabled}
+        aria-haspopup="dialog"
+        aria-expanded={insightsOpen}
+        title={insightsDisabled ? insightsDisabledReason : undefined}
+        className="mt-5 flex items-center gap-1.5 self-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+      >
+        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        Insights
+      </button>
+
+
       <ExportMenu
         onExport={onExport}
+        onGenerateQr={onGenerateQr}
         exporting={exporting}
-        disabled={exportDisabled}
-        disabledReason={exportDisabledReason}
+        dataExportDisabled={exportDisabled}
+        dataExportDisabledReason={exportDisabledReason}
       />
     </div>
   );
@@ -169,18 +254,20 @@ export function FilterBar({
 
 /* ---------- Export dropdown ---------- */
 
-const EXPORT_OPTIONS: { format: ExportFormat; label: string; icon: LucideIcon }[] = [
-  { format: "csv", label: "CSV File", icon: FileText },
-  { format: "excel", label: "Excel Template", icon: FileSpreadsheet },
+const EXPORT_OPTIONS: { action: MenuAction; label: string; icon: LucideIcon }[] = [
+  { action: "csv", label: "CSV File", icon: FileText },
+  { action: "excel", label: "Excel Template", icon: FileSpreadsheet },
+  { action: "qr", label: "Generate CSM QR", icon: QrCode },
 ];
 
 function ExportMenu({
-  onExport, exporting, disabled, disabledReason,
+  onExport, onGenerateQr, exporting, dataExportDisabled, dataExportDisabledReason,
 }: {
   onExport: (format: ExportFormat) => void;
+  onGenerateQr: () => void;
   exporting: boolean;
-  disabled: boolean;
-  disabledReason?: string;
+  dataExportDisabled: boolean;
+  dataExportDisabledReason?: string;
 }) {
   const menuId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -188,12 +275,11 @@ function ExportMenu({
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [open, setOpen] = useState(false);
 
-  const isDisabled = exporting || disabled;
+  const isDisabled = exporting;
 
   const focusItem = useCallback((index: number) => {
     const last = EXPORT_OPTIONS.length - 1;
     const i = Math.max(0, Math.min(index, last));
-    // Wait for the menu to mount before moving focus into it.
     requestAnimationFrame(() => itemRefs.current[i]?.focus());
   }, []);
 
@@ -202,7 +288,6 @@ function ExportMenu({
     if (returnFocus) buttonRef.current?.focus();
   }, []);
 
-  // Close if the button becomes disabled (e.g. an export starts).
   useEffect(() => {
     if (isDisabled && open) setOpen(false);
   }, [isDisabled, open]);
@@ -254,14 +339,15 @@ function ExportMenu({
       e.preventDefault();
       closeMenu(true);
     } else if (e.key === "Tab") {
-      // Let focus move on naturally; just dismiss the menu.
       setOpen(false);
     }
   };
 
-  const choose = (format: ExportFormat) => {
-    closeMenu(true);
-    onExport(format);
+  const choose = (action: MenuAction) => {
+    if (action !== "qr" && dataExportDisabled) return;
+    closeMenu(action !== "qr");
+    if (action === "qr") onGenerateQr();
+    else onExport(action);
   };
 
   return (
@@ -272,7 +358,6 @@ function ExportMenu({
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleButtonKeyDown}
         disabled={isDisabled}
-        title={disabledReason}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -292,21 +377,31 @@ function ExportMenu({
           role="menu"
           aria-label="Export format"
           onKeyDown={handleMenuKeyDown}
-          className="absolute right-0 z-20 mt-1 w-44 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
+          className="absolute right-0 z-20 mt-1 w-48 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
         >
           {EXPORT_OPTIONS.map((opt, i) => {
             const Icon = opt.icon;
+            const itemDisabled = opt.action !== "qr" && dataExportDisabled;
             return (
               <button
-                key={opt.format}
+                key={opt.action}
                 ref={(el) => { itemRefs.current[i] = el; }}
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
-                onClick={() => choose(opt.format)}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 focus:bg-emerald-50 focus:text-emerald-700 focus:outline-none"
+                aria-disabled={itemDisabled || undefined}
+                title={itemDisabled ? dataExportDisabledReason : undefined}
+                onClick={() => choose(opt.action)}
+                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left focus:outline-none ${
+                  itemDisabled
+                    ? "cursor-not-allowed text-slate-300"
+                    : "text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 focus:bg-emerald-50 focus:text-emerald-700"
+                }`}
               >
-                <Icon className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                <Icon
+                  className={`h-3.5 w-3.5 ${itemDisabled ? "text-slate-300" : "text-slate-400"}`}
+                  aria-hidden="true"
+                />
                 {opt.label}
               </button>
             );
@@ -335,12 +430,13 @@ function highlightMatch(name: string, query: string) {
 }
 
 function OfficeCombobox({
-  labelId, offices, officeId, setOfficeId,
+  labelId, offices, officeId, setOfficeId, locked = false,
 }: {
   labelId: string;
   offices: Office[];
   officeId: string;
   setOfficeId: (v: string) => void;
+  locked?: boolean;
 }) {
   const inputId = useId();
   const listboxId = useId();
@@ -356,8 +452,6 @@ function OfficeCombobox({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
 
-  // Keep the visible text in sync with the selected office whenever it
-  // changes externally (e.g. reset filters) and the dropdown isn't open.
   useEffect(() => {
     if (!open) setQuery(selectedOffice?.name ?? "");
   }, [selectedOffice, open]);
@@ -365,8 +459,6 @@ function OfficeCombobox({
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return offices;
-    // Predictive ranking: names starting with the query surface before names
-    // that merely contain it elsewhere.
     return [...offices]
       .filter((o) => o.name.toLowerCase().includes(q))
       .sort((a, b) => {
@@ -377,7 +469,6 @@ function OfficeCombobox({
       });
   }, [offices, query]);
 
-  // options[0] is always the synthetic "All offices" entry.
   const optionCount = results.length + 1;
 
   useEffect(() => {
@@ -401,6 +492,7 @@ function OfficeCombobox({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (locked) return;
     if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       setOpen(true);
       setActiveIndex(0);
@@ -423,8 +515,6 @@ function OfficeCombobox({
         const office = results[activeIndex - 1];
         if (office) choose(office.id, office.name);
       } else if (results.length > 0) {
-        // No option highlighted yet (user just typed and hit Enter) — pick
-        // the closest match, i.e. the top-ranked result.
         choose(results[0].id, results[0].name);
       } else if (query.trim() === "") {
         choose("", "");
@@ -445,35 +535,47 @@ function OfficeCombobox({
           id={inputId}
           aria-labelledby={labelId}
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={!locked && open}
           aria-controls={listboxId}
-          aria-autocomplete="list"
+          aria-autocomplete={locked ? undefined : "list"}
           type="text"
-          placeholder="All offices"
+          placeholder={locked ? "Your office" : "All offices"}
+          readOnly={locked}
+          aria-readonly={locked || undefined}
+          title={locked ? "Your account is limited to this office" : undefined}
           value={query}
+          onFocus={() => { if (!locked) setOpen(true); }}
           onChange={(e) => {
+            if (locked) return;
             setQuery(e.target.value);
             setOpen(true);
             setActiveIndex(-1);
           }}
-          onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
-          className="w-full cursor-text rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-sm text-slate-700 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+          className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-sm focus:outline-none ${
+            locked
+              ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500"
+              : "cursor-text border-slate-200 bg-white text-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30"
+          }`}
         />
-        {(query || officeId) && (
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={() => choose("", "")}
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Clear office selection"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+        {locked ? (
+          <Lock className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+        ) : (
+          (query || officeId) && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => choose("", "")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              aria-label="Clear office selection"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )
         )}
       </div>
 
-      {open && (
+      {open && !locked && (
         <ul
           id={listboxId}
           role="listbox"

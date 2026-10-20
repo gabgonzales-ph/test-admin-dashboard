@@ -1,7 +1,13 @@
 import { Elysia, t } from "elysia";
 import { supabase, authenticatedSupabase } from "@/backend/config/database";
 import { successResponse, errorResponse } from "@/backend/utils/response";
-import { buildCsmXlsx, CsmTemplateError } from "@/backend/utils/csmExcel";
+import { buildCsmXlsx, CsmTemplateError } from "@/backend/utils/csm/csmExcel";
+
+import { authMiddleware } from "@/backend/middleware/auth";
+import { errorHandler, AppError } from "@/backend/middleware/error";
+
+import { resolveCsmScope, resolveOwnOffice } from "@/backend/utils/csm/csmScope";
+
 
 const ALL_OFFICES_NAME = "City Government of San Pablo";
 const XLSX_CONTENT_TYPE =
@@ -259,287 +265,479 @@ const xlsxExportResponse = async (
   }
 };
 
-export const csmStatsRoute = new Elysia().get(
-  "/csm-response/date-range",
-  async ({ query, set }) => {
-    const { office_id } = query;
 
-    const { data, error } = await supabase.rpc("csm_response_date_range", {
-      p_office_id: office_id || null,
+const SQD_T = t.Union([
+  t.Literal("Strongly Disagree"), t.Literal("Disagree"), t.Literal("Neither Agree nor Disagree"),
+  t.Literal("Agree"), t.Literal("Strongly Agree"), t.Literal("Not Applicable"),
+]);
+
+const todayPH = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date()); // YYYY-MM-DD
+
+const monthRange = (month: string) => {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const mm = String(m).padStart(2, "0");
+  return {
+    from: `${y}-${mm}-01`,
+    to: `${y}-${mm}-${String(last).padStart(2, "0")}`,
+    yearStart: `${y}-01-01`,
+    yearEnd: `${y}-12-31`,
+  };
+};
+
+const MONTH_T = t.String({ pattern: "^\\d{4}-(0[1-9]|1[0-2])$" });
+
+export const csmStatsRoute = new Elysia()
+  .use(errorHandler)
+  .use(authMiddleware)
+
+  // Who am I in CSM terms? The frontend uses this to lock the UI.
+  .get("/csm-response/scope", async ({ user }) => {
+    const scope = await resolveCsmScope(user);
+    return successResponse({
+      restricted: scope.restricted,
+      office_id: scope.officeId,
+      office_slug: scope.officeSlug,
+      office_name: scope.officeName,
     });
-
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_DATE_RANGE_FAILED", error.message);
-    }
-
-    return successResponse(data);
-  },
-  {
-    query: t.Object({
-      office_id: t.Optional(t.String({ format: "uuid" })),
-    }),
-  }
-)
-  .get(
-  "/csm-response/stats",
-  async ({ query, set }) => {
-    const { office_id, date_from, date_to } = query;
-
-    const { data, error } = await supabase.rpc("csm_response_stats", {
-      p_office_id: office_id || null,
-      p_date_from: date_from || null,
-      p_date_to: date_to || null,
-    });
-
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_STATS_FAILED", error.message);
-    }
-
-    return successResponse(data);
-  },
-  {
-    query: t.Object({
-      office_id: t.Optional(t.String({ format: "uuid" })),
-      date_from: t.Optional(t.String({ format: "date" })),
-      date_to: t.Optional(t.String({ format: "date" })),
-    }),
-  }
-)
+  })
 
   .get(
-  "/csm-response/logs",
-  async ({ query, set }) => {
-    const { office_id, date_from, date_to, limit, cursor_created_at, cursor_id } = query;
+    "/csm-response/date-range",
+    async ({ query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const { data, error } = await authenticatedSupabase.rpc("csm_response_date_range", {
+        p_office_id: scope.officeId,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_DATE_RANGE_FAILED", error.message);
+      }
+      return successResponse(data);
+    },
+    { query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }) },
+  )
 
-    const { data, error } = await authenticatedSupabase.rpc("csm_response_logs", {
-      p_office_id: office_id || null,
-      p_date_from: date_from || null,
-      p_date_to: date_to || null,
-      p_limit: limit ?? 20,
-      p_cursor_created_at: cursor_created_at || null,
-      p_cursor_id: cursor_id || null,
-    });
-
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_LOGS_FAILED", error.message);
-    }
-    return successResponse(data);
-  },
-  {
-    query: t.Object({
-      office_id: t.Optional(t.String({ format: "uuid" })),
-      date_from: t.Optional(t.String({ format: "date" })),
-      date_to: t.Optional(t.String({ format: "date" })),
-      limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
-      cursor_created_at: t.Optional(t.String()),
-      cursor_id: t.Optional(t.Numeric()),
-    }),
-  }
-)
   .get(
-  "/csm-response/export",
-  async ({ query, set }) => {
-    const { office_id, date_from, date_to } = query;
+    "/csm-response/stats",
+    async ({ query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const { data, error } = await authenticatedSupabase.rpc("csm_response_stats", {
+        p_office_id: scope.officeId,
+        p_date_from: query.date_from || null,
+        p_date_to: query.date_to || null,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_STATS_FAILED", error.message);
+      }
+      return successResponse(data);
+    },
+    {
+      query: t.Object({
+        office_id: t.Optional(t.String({ format: "uuid" })),
+        date_from: t.Optional(t.String({ format: "date" })),
+        date_to: t.Optional(t.String({ format: "date" })),
+      }),
+    },
+  )
 
-    // Default to the all-offices label; only look up a name when filtering by office.
-    let officeName = ALL_OFFICES_NAME;
-    if (office_id) {
-      const { data: office, error: officeError } = await supabase
-        .from("offices").select("name").eq("id", office_id).single();
-      if (officeError || !office) {
+  .get(
+    "/csm-response/logs",
+    async ({ query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const { data, error } = await authenticatedSupabase.rpc("csm_response_logs", {
+        p_office_id: scope.officeId,
+        p_date_from: query.date_from || null,
+        p_date_to: query.date_to || null,
+        p_limit: query.limit ?? 20,
+        p_cursor_created_at: query.cursor_created_at || null,
+        p_cursor_id: query.cursor_id || null,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_LOGS_FAILED", error.message);
+      }
+      return successResponse(data);
+    },
+    {
+      query: t.Object({
+        office_id: t.Optional(t.String({ format: "uuid" })),
+        date_from: t.Optional(t.String({ format: "date" })),
+        date_to: t.Optional(t.String({ format: "date" })),
+        limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+        cursor_created_at: t.Optional(t.String()),
+        cursor_id: t.Optional(t.Numeric()),
+      }),
+    },
+  )
+
+  .get(
+    "/csm-response/export",
+    async ({ query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const office = await resolveOfficeName(scope.officeId ?? undefined);
+      if (!office.ok) {
         set.status = 404;
         return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
       }
-      officeName = office.name;
-    }
 
-    // The live scope is always the current calendar year.
-    const year = currentYearPH();
-    const effectiveDateFrom = date_from ?? `${year}-01-01`;
-    const effectiveDateTo = date_to ?? `${year}-12-31`;
+      const year = currentYearPH();
+      const effectiveDateFrom = query.date_from ?? `${year}-01-01`;
+      const effectiveDateTo = query.date_to ?? `${year}-12-31`;
 
-    const { data, error } = await supabase.rpc("csm_response_stats", {
-      p_office_id: office_id || null,
-      p_date_from: effectiveDateFrom,
-      p_date_to: effectiveDateTo,
-    });
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_EXPORT_FAILED", error.message);
-    }
+      const { data, error } = await authenticatedSupabase.rpc("csm_response_stats", {
+        p_office_id: scope.officeId,
+        p_date_from: effectiveDateFrom,
+        p_date_to: effectiveDateTo,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_EXPORT_FAILED", error.message);
+      }
 
-    const csv = buildCsmCsv(officeName, effectiveDateFrom, effectiveDateTo, data);
-    const period = `_${effectiveDateFrom}_${effectiveDateTo}`;
-    set.headers["Content-Type"] = "text/csv; charset=utf-8";
-    set.headers["Content-Disposition"] = `attachment; filename="CSM_Tally_Sheet_${safeName(officeName)}${period}.csv"`;
-    set.headers["Cache-Control"] = "no-store";
-    return csv;
-  },
-  {
-    query: t.Object({
-      office_id: t.Optional(t.String({ format: "uuid" })),
-      date_from: t.Optional(t.String({ format: "date" })),
-      date_to: t.Optional(t.String({ format: "date" })),
-    }),
-  }
-)
-  // Excel template export (same scope and statistics as the CSV export).
+      const csv = buildCsmCsv(office.name, effectiveDateFrom, effectiveDateTo, data);
+      set.headers["Content-Type"] = "text/csv; charset=utf-8";
+      set.headers["Content-Disposition"] =
+        `attachment; filename="CSM_Tally_Sheet_${safeName(office.name)}_${effectiveDateFrom}_${effectiveDateTo}.csv"`;
+      set.headers["Cache-Control"] = "no-store";
+      return csv;
+    },
+    {
+      query: t.Object({
+        office_id: t.Optional(t.String({ format: "uuid" })),
+        date_from: t.Optional(t.String({ format: "date" })),
+        date_to: t.Optional(t.String({ format: "date" })),
+      }),
+    },
+  )
+
   .get(
-  "/csm-response/export/excel",
-  async ({ query, set }) => {
-    const { office_id, date_from, date_to } = query;
+    "/csm-response/export/excel",
+    async ({ query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const office = await resolveOfficeName(scope.officeId ?? undefined);
+      if (!office.ok) {
+        set.status = 404;
+        return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
+      }
 
-    const office = await resolveOfficeName(office_id);
-    if (!office.ok) {
-      set.status = 404;
-      return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
-    }
+      const year = currentYearPH();
+      const effectiveDateFrom = query.date_from ?? `${year}-01-01`;
+      const effectiveDateTo = query.date_to ?? `${year}-12-31`;
 
-    // The live scope is always the current calendar year.
-    const year = currentYearPH();
-    const effectiveDateFrom = date_from ?? `${year}-01-01`;
-    const effectiveDateTo = date_to ?? `${year}-12-31`;
+      const { data, error } = await authenticatedSupabase.rpc("csm_response_stats", {
+        p_office_id: scope.officeId,
+        p_date_from: effectiveDateFrom,
+        p_date_to: effectiveDateTo,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_EXPORT_FAILED", error.message);
+      }
 
-    const { data, error } = await supabase.rpc("csm_response_stats", {
-      p_office_id: office_id || null,
-      p_date_from: effectiveDateFrom,
-      p_date_to: effectiveDateTo,
-    });
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_EXPORT_FAILED", error.message);
-    }
+      return xlsxExportResponse(set, {
+        officeName: office.name,
+        dateFrom: effectiveDateFrom,
+        dateTo: effectiveDateTo,
+        year: Number(effectiveDateFrom.slice(0, 4)) || year,
+        stats: data,
+      });
+    },
+    {
+      query: t.Object({
+        office_id: t.Optional(t.String({ format: "uuid" })),
+        date_from: t.Optional(t.String({ format: "date" })),
+        date_to: t.Optional(t.String({ format: "date" })),
+      }),
+    },
+  )
 
-    return xlsxExportResponse(set, {
-      officeName: office.name,
-      dateFrom: effectiveDateFrom,
-      dateTo: effectiveDateTo,
-      year: Number(effectiveDateFrom.slice(0, 4)) || year,
-      stats: data,
-    });
-  },
-  {
-    query: t.Object({
-      office_id: t.Optional(t.String({ format: "uuid" })),
-      date_from: t.Optional(t.String({ format: "date" })),
-      date_to: t.Optional(t.String({ format: "date" })),
-    }),
-  }
-)
+  // ---------- Ranking: full-access users only ----------
+  .get(
+    "/csm-response/ranking",
+    async ({ query, set, user }) => {
+      const scope = await resolveCsmScope(user);
+      if (scope.restricted) {
+        throw new AppError("Office ranking is not available for your account.", "AUTHORIZATION_ERROR", 403);
+      }
+      const { data, error } = await authenticatedSupabase.rpc("csm_office_ranking", {
+        p_date_from: query.date_from,
+        p_date_to: query.date_to,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_RANKING_FAILED", error.message);
+      }
+      return successResponse(data);
+    },
+    {
+      query: t.Object({
+        date_from: t.String({ format: "date" }),
+        date_to: t.String({ format: "date" }),
+      }),
+    },
+  )
+
   // ---------- Archives ----------
-  .get(
-  "/csm-response/archives",
-  async ({ set }) => {
-    const { data, error } = await supabase.rpc("csm_archive_years");
+  .get("/csm-response/archives", async ({ set, user }) => {
+    await resolveCsmScope(user);
+    const { data, error } = await authenticatedSupabase.rpc("csm_archive_years");
     if (error) {
       set.status = 500;
       return errorResponse("CSM_ARCHIVE_LIST_FAILED", error.message);
     }
     return successResponse(data);
-  }
-)
-  .get(
-  "/csm-response/archives/:year",
-  async ({ params, query, set }) => {
-    const { data, error } = await supabase.rpc("csm_archive_get", {
-      p_year: params.year,
-      p_office_id: query.office_id || null,
-    });
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_ARCHIVE_FAILED", error.message);
-    }
-    if (!data) {
-      set.status = 404;
-      return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
-    }
-    return successResponse(data);
-  },
-  {
-    params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
-    query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
-  }
-)
-  .get(
-  "/csm-response/archives/:year/export",
-  async ({ params, query, set }) => {
-    const { office_id } = query;
+  })
 
-    let officeName = ALL_OFFICES_NAME;
-    if (office_id) {
-      const { data: office, error: officeError } = await supabase
-        .from("offices").select("name").eq("id", office_id).single();
-      if (officeError || !office) {
+  .get(
+    "/csm-response/archives/:year",
+    async ({ params, query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const { data, error } = await authenticatedSupabase.rpc("csm_archive_get", {
+        p_year: params.year,
+        p_office_id: scope.officeId,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_ARCHIVE_FAILED", error.message);
+      }
+      if (!data) {
+        set.status = 404;
+        return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
+      }
+      return successResponse(data);
+    },
+    {
+      params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
+      query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
+    },
+  )
+
+  .get(
+    "/csm-response/archives/:year/export",
+    async ({ params, query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const office = await resolveOfficeName(scope.officeId ?? undefined);
+      if (!office.ok) {
         set.status = 404;
         return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
       }
-      officeName = office.name;
-    }
 
-    const { data, error } = await supabase.rpc("csm_archive_get", {
-      p_year: params.year,
-      p_office_id: office_id || null,
-    });
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_EXPORT_FAILED", error.message);
-    }
-    if (!data) {
-      set.status = 404;
-      return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
-    }
+      const { data, error } = await authenticatedSupabase.rpc("csm_archive_get", {
+        p_year: params.year,
+        p_office_id: scope.officeId,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_EXPORT_FAILED", error.message);
+      }
+      if (!data) {
+        set.status = 404;
+        return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
+      }
 
-    const from = `${params.year}-01-01`;
-    const to = `${params.year}-12-31`;
-    const csv = buildCsmCsv(officeName, from, to, data);
-    set.headers["Content-Type"] = "text/csv; charset=utf-8";
-    set.headers["Content-Disposition"] = `attachment; filename="CSM_Tally_Sheet_${safeName(officeName)}_${from}_${to}.csv"`;
-    set.headers["Cache-Control"] = "no-store";
-    return csv;
-  },
-  {
-    params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
-    query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
-  }
-)
-  // Excel template export for an archived year (same template and builder as live).
+      const from = `${params.year}-01-01`;
+      const to = `${params.year}-12-31`;
+      const csv = buildCsmCsv(office.name, from, to, data);
+      set.headers["Content-Type"] = "text/csv; charset=utf-8";
+      set.headers["Content-Disposition"] =
+        `attachment; filename="CSM_Tally_Sheet_${safeName(office.name)}_${from}_${to}.csv"`;
+      set.headers["Cache-Control"] = "no-store";
+      return csv;
+    },
+    {
+      params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
+      query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
+    },
+  )
+
   .get(
-  "/csm-response/archives/:year/export/excel",
-  async ({ params, query, set }) => {
-    const { office_id } = query;
+    "/csm-response/archives/:year/export/excel",
+    async ({ params, query, set, user }) => {
+      const scope = await resolveCsmScope(user, query.office_id);
+      const office = await resolveOfficeName(scope.officeId ?? undefined);
+      if (!office.ok) {
+        set.status = 404;
+        return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
+      }
 
-    const office = await resolveOfficeName(office_id);
-    if (!office.ok) {
-      set.status = 404;
-      return errorResponse("CSM_EXPORT_OFFICE_NOT_FOUND", "Office not found.");
-    }
+      const { data, error } = await authenticatedSupabase.rpc("csm_archive_get", {
+        p_year: params.year,
+        p_office_id: scope.officeId,
+      });
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_EXPORT_FAILED", error.message);
+      }
+      if (!data) {
+        set.status = 404;
+        return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
+      }
 
-    const { data, error } = await supabase.rpc("csm_archive_get", {
-      p_year: params.year,
-      p_office_id: office_id || null,
-    });
-    if (error) {
-      set.status = 500;
-      return errorResponse("CSM_EXPORT_FAILED", error.message);
-    }
-    if (!data) {
-      set.status = 404;
-      return errorResponse("CSM_ARCHIVE_NOT_FOUND", "No archive for that year and office.");
-    }
+      return xlsxExportResponse(set, {
+        officeName: office.name,
+        dateFrom: `${params.year}-01-01`,
+        dateTo: `${params.year}-12-31`,
+        year: params.year,
+        stats: data,
+      });
+    },
 
-    return xlsxExportResponse(set, {
-      officeName: office.name,
-      dateFrom: `${params.year}-01-01`,
-      dateTo: `${params.year}-12-31`,
-      year: params.year,
-      stats: data,
-    });
-  },
-  {
-    params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
-    query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
-  }
-);
+    {
+      params: t.Object({ year: t.Numeric({ minimum: 2000, maximum: 2100 }) }),
+      query: t.Object({ office_id: t.Optional(t.String({ format: "uuid" })) }),
+    },
+  )
+
+  // ---------- Feedback Entry (written responses) ----------
+  .post(
+    "/csm-response/written",
+    async ({ body, set, user }) => {
+      const office = await resolveOwnOffice(user);
+
+      if (body.transactionDate > todayPH()) {
+        set.status = 422;
+        return errorResponse("CSM_WRITTEN_FUTURE_DATE", "The transaction date cannot be in the future.");
+      }
+      if (!office.services.includes(body.service)) {
+        set.status = 422;
+        return errorResponse("CSM_WRITTEN_BAD_SERVICE", "That service isn't listed for your office.");
+      }
+
+      // CC1 = 4 (doesn't know the CC): CC2 and CC3 are N/A, as on the public form.
+      const cc2 = body.cc1 === 4 ? 5 : body.cc2;
+      const cc3 = body.cc1 === 4 ? 4 : body.cc3;
+
+      const { data, error } = await authenticatedSupabase
+        .from("csm_response")
+        .insert({
+          response_type: "written",
+          office_id: office.id,
+          office_name: office.name,
+          client_type: body.clientType,
+          transaction_date: body.transactionDate,
+          sex: body.sex ?? null,
+          age: body.age ?? null,
+          region: body.region,
+          service: body.service,
+          cc1: body.cc1, cc2, cc3,
+          sqd0: body.sqd0, sqd1: body.sqd1, sqd2: body.sqd2, sqd3: body.sqd3, sqd4: body.sqd4,
+          sqd5: body.sqd5, sqd6: body.sqd6, sqd7: body.sqd7, sqd8: body.sqd8,
+          comments: body.comments?.trim() || null,
+          email_address: null,
+        })
+        .select("id, control_no, transaction_date")
+        .single();
+
+      if (error || !data) {
+        console.error("[CSM WRITTEN] insert failed:", error);
+        set.status = 500;
+        return errorResponse("CSM_WRITTEN_FAILED", "Couldn't save the response. Please try again.");
+      }
+      return successResponse({ id: data.id, control_no: data.control_no });
+    },
+    {
+      body: t.Object({
+        clientType: t.Union([t.Literal("citizen"), t.Literal("business"), t.Literal("government")]),
+        transactionDate: t.String({ format: "date" }),
+        sex: t.Optional(t.Union([t.Literal("male"), t.Literal("female")])),
+        age: t.Optional(t.Integer({ minimum: 1, maximum: 129 })),
+        region: t.String({ minLength: 1, maxLength: 200 }),
+        service: t.String({ minLength: 1, maxLength: 500 }),
+        cc1: t.Integer({ minimum: 1, maximum: 4 }),
+        cc2: t.Integer({ minimum: 1, maximum: 5 }),
+        cc3: t.Integer({ minimum: 1, maximum: 4 }),
+        sqd0: SQD_T, sqd1: SQD_T, sqd2: SQD_T, sqd3: SQD_T, sqd4: SQD_T,
+        sqd5: SQD_T, sqd6: SQD_T, sqd7: SQD_T, sqd8: SQD_T,
+        comments: t.Optional(t.String({ maxLength: 1000 })),
+      }),
+    },
+  )
+
+    .get(
+    "/csm-response/written/summary",
+    async ({ query, set, user }) => {
+      const office = await resolveOwnOffice(user);
+
+      const { count, error } = await authenticatedSupabase
+        .from("csm_response")
+        .select("id", { count: "exact", head: true })
+        .eq("office_id", office.id)
+        .eq("response_type", "written")
+        .gte("transaction_date", query.date_from)
+        .lte("transaction_date", query.date_to);
+
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_WRITTEN_SUMMARY_FAILED", "Couldn't load the count.");
+      }
+      return successResponse({
+        office_name: office.name,
+        services: office.services,
+        total: count ?? 0,
+      });
+    },
+    {
+      query: t.Object({
+        date_from: t.String({ format: "date" }),
+        date_to: t.String({ format: "date" }),
+      }),
+    },
+  )
+
+  // Written responses of the user's office for one month, newest encoded first.
+  .get(
+    "/csm-response/written/logs",
+    async ({ query, set, user }) => {
+      const office = await resolveOwnOffice(user);
+
+      const limit = query.limit ?? 20;
+
+      let q = authenticatedSupabase
+        .from("csm_response")
+        .select(
+          "id, control_no, created_at, transaction_date, client_type, sex, age, region, service, " +
+          "cc1, cc2, cc3, sqd0, sqd1, sqd2, sqd3, sqd4, sqd5, sqd6, sqd7, sqd8, comments",
+        )
+        .eq("office_id", office.id)
+        .eq("response_type", "written")
+.gte("transaction_date", query.date_from)
+.lte("transaction_date", query.date_to)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit + 1);
+
+      if (query.cursor_created_at && query.cursor_id) {
+        q = q.or(
+          `created_at.lt.${query.cursor_created_at},` +
+          `and(created_at.eq.${query.cursor_created_at},id.lt.${query.cursor_id})`,
+        );
+      }
+
+      const { data, error } = await q;
+      if (error) {
+        set.status = 500;
+        return errorResponse("CSM_WRITTEN_LOGS_FAILED", "Couldn't load the responses.");
+      }
+
+      const rows = (data ?? []) as any[];
+      const hasMore = rows.length > limit;
+      const page = hasMore ? rows.slice(0, limit) : rows;
+      const last = page[page.length - 1];
+      return successResponse({
+        rows: page,
+        next_cursor: hasMore && last ? { created_at: last.created_at, id: last.id } : null,
+      });
+    },
+    {
+query: t.Object({
+  date_from: t.String({ format: "date" }),
+  date_to: t.String({ format: "date" }),
+  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
+  cursor_created_at: t.Optional(t.String()),
+  cursor_id: t.Optional(t.Numeric()),
+}),
+    },
+  );

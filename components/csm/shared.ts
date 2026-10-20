@@ -9,8 +9,8 @@ export interface Office {
   name: string;
   slug: string;
   services?: string[];
+  office_no?: number | null;
 }
-
 export interface ArchiveYear {
   year: number;
   archived_at: string;
@@ -271,3 +271,18 @@ export const interpret = (v: number | null, legend: LegendTier[]): LegendTier | 
   }
   return legend[0];
 };
+
+
+export interface RankingRow {
+  office_id: string;
+  office_name: string;
+  office_no: number | null;
+  total_responses: number;
+  awareness: number | null;
+  visibility: number | null;
+  helpfulness: number | null;
+  sqd0: number | null;
+}
+
+// Offices below this many responses are listed but not ranked.
+export const RANKING_MIN_RESPONSES = 10;

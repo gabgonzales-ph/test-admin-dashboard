@@ -23,6 +23,8 @@ import { formsRoutes } from './routes/forms'
 import { uploadRoutes } from './routes/upload'
 import { csmStatsRoute } from './routes/csm'
 import { officesRoutes } from './routes/offices'
+import { psgcRoutes } from '@/backend/routes/psgc'
+import { csmInsightsRoute } from './routes/csm/csmInsights'
 
 // FIX #2 — jwt import removed from this file.
 // jwt is registered exclusively inside authMiddleware (middleware/auth.ts).
@@ -151,7 +153,9 @@ export const app = new Elysia()
       .use(formsRoutes)
       .use(uploadRoutes)
       .use(csmStatsRoute)  // Add the CSM stats route here
+      .use(csmInsightsRoute)  // Add the CSM insights route here
       .use(officesRoutes)  // Add the offices route here
+      .use(psgcRoutes)
          
   })
   .use(staticPlugin({

@@ -13,7 +13,7 @@ import {
   timeAgo,
   titleCase,
   type LogRowData,
-} from "./shared";
+} from "../shared";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';

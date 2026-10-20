@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { distributePct } from "./shared";
+import { distributePct } from "../shared";
 
 /* ---------- Card shell ---------- */
 
@@ -93,13 +93,16 @@ export function DemoTable({
 /* ---------- Citizen's Charter table ---------- */
 
 export function CCTable({
-  heading, rows, labels, loading, excluded,
+  heading, rows, labels, loading, excluded, showExcludedNote = true,
 }: {
   heading: string;
   rows: { code: string; n: number }[];
   labels: Record<string, string>;
   loading: boolean;
   excluded: string[];
+  // CC2/CC3 N/A is already counted under CC1 ("did not know / did not see a CC"),
+  // so those tables hide the note to avoid showing the same people twice.
+  showExcludedNote?: boolean;
 }) {
   // N/A and no-answer rows are left out of the list, the total and the percentages.
   const eligible = rows.filter((r) => !excluded.includes(r.code));
@@ -110,7 +113,7 @@ export function CCTable({
   const pcts = distributePct(eligible.map((r) => r.n));
 
   return (
-    <div className="px-0 py-4 first:pl-0 last:pr-0 md:px-5 md:py-0">
+    <div className="flex flex-col px-0 py-4 first:pl-0 last:pr-0 md:px-5 md:py-0">
       <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</p>
       {loading ? (
         <div className="space-y-3 py-1">
@@ -121,32 +124,38 @@ export function CCTable({
       ) : eligible.length === 0 ? (
         <p className="py-4 text-sm text-slate-400">No data</p>
       ) : (
-        <div className="space-y-2.5">
-          {eligible.map((r, i) => {
-            const p = total === 0 ? 0 : (r.n / total) * 100;
-            return (
-              <div key={r.code}>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-xs leading-tight text-slate-600">{labels[r.code] ?? r.code}</span>
-                  <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
-                    {r.n} <span className="font-normal text-slate-400">({pcts[i]})</span>
-                  </span>
+        <div className="flex flex-1 flex-col">
+          <div className="space-y-2.5">
+            {eligible.map((r, i) => {
+              const p = total === 0 ? 0 : (r.n / total) * 100;
+              return (
+                <div key={r.code}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs leading-tight text-slate-600">{labels[r.code] ?? r.code}</span>
+                    <span className="shrink-0 text-xs font-semibold tabular-nums text-slate-900">
+                      {r.n} <span className="font-normal text-slate-400">({pcts[i]})</span>
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: `${p}%` }} />
+                  </div>
                 </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-emerald-500" style={{ width: `${p}%` }} />
-                </div>
-              </div>
-            );
-          })}
-          <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5">
-            <span className="text-xs font-semibold text-slate-900">TOTAL</span>
-            <span className="text-xs font-semibold tabular-nums text-slate-900">
-              {total} <span className="font-normal text-slate-500">({total === 0 ? "0.00%" : "100.00%"})</span>
-            </span>
+              );
+            })}
           </div>
-          {hidden > 0 && (
-            <p className="text-[11px] text-slate-400">{hidden} N/A or unanswered excluded</p>
-          )}
+
+          {/* Pinned to the bottom so the TOTAL rows line up across CC1, CC2 and CC3 */}
+          <div className="mt-auto pt-3">
+            {showExcludedNote && hidden > 0 && (
+              <p className="mb-2 text-[11px] text-slate-400">{hidden} N/A or unanswered excluded</p>
+            )}
+            <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5">
+              <span className="text-xs font-semibold text-slate-900">TOTAL</span>
+              <span className="text-xs font-semibold tabular-nums text-slate-900">
+                {total} <span className="font-normal text-slate-500">({total === 0 ? "0.00%" : "100.00%"})</span>
+              </span>
+            </div>
+          </div>
         </div>
       )}
     </div>
