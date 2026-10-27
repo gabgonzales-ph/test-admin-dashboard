@@ -2,7 +2,7 @@
 
 import { motion } from "framer-motion";
 import { Eye } from "lucide-react";
-import type { CCItem, LegendTier } from "./ui/shared";
+import type { CCItem, LegendTier } from "@/components/csm/shared";
 
 /* ---------- Stat card ---------- */
 

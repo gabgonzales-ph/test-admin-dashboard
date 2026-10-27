@@ -83,7 +83,7 @@ export function RankingView({
 
   return (
     <Card
-      title="Offices Response Hierarchy" 
+      title="Offices Ratings" 
       icon={Podium}
       action={
         <span className="text-xs text-slate-400">

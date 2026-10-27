@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
-import { X } from "lucide-react";
+import { Fragment, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { ChevronRight, List } from "lucide-react";
+import { Card, EmptyRow, SkeletonRows } from "./tables";
 import {
   CC1_LABELS,
   CC2_LABELS,
@@ -10,136 +11,78 @@ import {
   SQD_LABELS,
   fmtDate,
   sqdTone,
-  timeAgo,
   titleCase,
   type LogRowData,
 } from "../shared";
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+const fmtCreatedAt = (iso: string) =>
+  new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" })
+    .format(new Date(iso));
 
-/* ---------- Recent responses sidebar (full-height, right side) ---------- */
+/* ---------- Recent responses (in-page table view, like the office ranking) ---------- */
 
-export function LogsPanel({
-  rows, loading, error, hasMore, showOffice, scopeLabel, onLoadMore, onBack,
+export function LogsView({
+  rows, loading, error, hasMore, showOffice, dateFrom, dateTo, onLoadMore,
 }: {
   rows: LogRowData[];
   loading: boolean;
   error: boolean;
   hasMore: boolean;
   showOffice: boolean;
-  scopeLabel: string;
+  dateFrom: string;
+  dateTo: string;
   onLoadMore: () => void;
-  onBack: () => void;
 }) {
-  const headingId = useId();
-  const panelRef = useRef<HTMLElement>(null);
   const [openId, setOpenId] = useState<number | null>(null);
-  const reduceMotion = useReducedMotion();
+  const colCount = 5 + (showOffice ? 1 : 0);
 
-  // Move focus into the dialog when it opens.
-  useEffect(() => {
-    panelRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  // Escape closes; Tab / Shift+Tab are trapped inside the dialog.
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      onBack();
-      return;
-    }
-    if (e.key !== "Tab") return;
-
-    const panel = panelRef.current;
-    if (!panel) return;
-    const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-      (el) => !el.hasAttribute("disabled") && el.offsetParent !== null
-    );
-    if (items.length === 0) {
-      e.preventDefault();
-      panel.focus();
-      return;
-    }
-    const first = items[0];
-    const last = items[items.length - 1];
-    const active = document.activeElement;
-
-    if (e.shiftKey && (active === first || active === panel)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && active === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  };
+  const th = "border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold text-slate-500";
 
   return (
-    <motion.section
-      ref={panelRef}
-      initial={reduceMotion ? { opacity: 0 } : { x: "100%" }}
-      animate={reduceMotion ? { opacity: 1 } : { x: 0 }}
-      exit={reduceMotion ? { opacity: 0 } : { x: "100%" }}
-      transition={{
-        duration: reduceMotion ? 0 : 0.28,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={headingId}
-      tabIndex={-1}
-      onKeyDown={handleKeyDown}
-      className="absolute inset-y-0 right-0 z-10 flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-xl outline-none sm:max-w-lg"
+    <Card
+      title="CSM Responses Logs"
+      icon={List}
+
     >
-      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-6">
-        <div className="min-w-0">
-          <h3 id={headingId} className="text-sm font-semibold text-slate-900">
-            Recent responses
-          </h3>
-          <p className="mt-0.5 truncate text-xs text-slate-500">{scopeLabel}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Close recent responses"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
+      {error && (
+        <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+          Couldn&apos;t load responses. Try again.
+        </p>
+      )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {error && (
-          <p role="alert" className="m-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            Couldn't load responses. Try again.
-          </p>
-        )}
+      <div className="-mx-6 overflow-x-auto px-6">
+        <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
+          <thead>
+            <tr>
+              <th scope="col" className={th}>CONTROL NO.</th>
+              {showOffice && <th scope="col" className={th}>OFFICE</th>}
+              <th scope="col" className={th}>SERVICE AVAILED</th>
+              <th scope="col" className={th}>CLIENT TYPE</th>
+              <th scope="col" className={th}>OVERALL SATISFACTION (SQD0)</th>
+              <th scope="col" className={`${th} pr-0`}>TRANSACTION DATE</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!error && !loading && rows.length === 0 && <EmptyRow cols={colCount} label="No responses in this range." />}
 
-        {!error && !loading && rows.length === 0 && (
-          <p className="py-16 text-center text-sm text-slate-400">No responses in this range.</p>
-        )}
-
-        {rows.map((row) => (
-          <LogRow
-            key={row.id}
-            row={row}
-            showOffice={showOffice}
-            open={openId === row.id}
-            onToggle={() => setOpenId((id) => (id === row.id ? null : row.id))}
-          />
-        ))}
-
-        {loading && (
-          <div className="space-y-3 p-4 sm:px-6" aria-busy="true" aria-label="Loading responses">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-14 w-full animate-pulse rounded-lg bg-slate-100" />
+            {rows.map((row) => (
+              <LogRow
+                key={row.id}
+                row={row}
+                showOffice={showOffice}
+                colCount={colCount}
+                open={openId === row.id}
+                onToggle={() => setOpenId((id) => (id === row.id ? null : row.id))}
+              />
             ))}
-          </div>
-        )}
+
+            {loading && <SkeletonRows cols={colCount} rows={rows.length === 0 ? 6 : 3} />}
+          </tbody>
+        </table>
       </div>
 
       {hasMore && !loading && (
-        <div className="shrink-0 border-t border-slate-200 p-3 text-center">
+        <div className="mt-4 text-center">
           <button
             type="button"
             onClick={onLoadMore}
@@ -149,90 +92,153 @@ export function LogsPanel({
           </button>
         </div>
       )}
-    </motion.section>
+
+      {!loading && !error && rows.length > 0 && (
+        <p className="mt-4 text-[11px] text-slate-400">Click a response to see the full details.</p>
+      )}
+    </Card>
   );
 }
 
 /* ---------- One response row ---------- */
 
 function LogRow({
-  row, showOffice, open, onToggle,
-}: { row: LogRowData; showOffice: boolean; open: boolean; onToggle: () => void }) {
+  row, showOffice, colCount, open, onToggle,
+}: { row: LogRowData; showOffice: boolean; colCount: number; open: boolean; onToggle: () => void }) {
   const sqd0 = row.sqd0 === "Not Applicable" ? "N/A" : row.sqd0;
+  const cell = "border-b border-slate-100 py-3 pr-4 align-top";
+  const detailsId = `csm-log-${row.id}`;
+  const reduceMotion = useReducedMotion();
 
   return (
-    <div className={`border-b border-slate-100 last:border-b-0 ${open ? "bg-slate-50/70" : ""}`}>
-      <button
-        type="button"
+    <Fragment>
+      <tr
         onClick={onToggle}
-        aria-expanded={open}
-        className="block w-full px-4 py-3 text-left hover:bg-slate-50 focus:outline-none focus-visible:bg-slate-50 sm:px-6"
+        className={`cursor-pointer hover:bg-slate-50 ${open ? "bg-slate-50/70" : ""}`}
       >
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-xs font-semibold tabular-nums text-slate-900">
+        <td className={cell}>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onToggle(); }}
+            aria-expanded={open}
+            aria-controls={detailsId}
+            className="inline-flex items-center gap-1.5 rounded text-left text-xs font-semibold tabular-nums text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30"
+          >
+            <ChevronRight
+              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-90" : ""}`}
+              aria-hidden="true"
+            />
             {row.control_no ?? "No control no."}
-          </span>
-          <span className="shrink-0 text-[11px] text-slate-400">{timeAgo(row.created_at)}</span>
-        </div>
-        <p className="mt-0.5 text-xs text-slate-600">
-          {showOffice && row.office_name ? `${row.office_name} · ` : ""}
-          {row.service ?? "—"}
-        </p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {row.client_type && (
+          </button>
+        </td>
+        {showOffice && <td className={`${cell} text-slate-600`}>{row.office_name ?? "—"}</td>}
+        <td className={`${cell} text-slate-700`}>{row.service ?? "—"}</td>
+        <td className={cell}>
+          {row.client_type ? (
             <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600">
               {titleCase(row.client_type)}
             </span>
+          ) : (
+            <span className="text-slate-400">—</span>
           )}
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${sqdTone(row.sqd0)}`}>
+        </td>
+        <td className={cell}>
+          <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${sqdTone(row.sqd0)}`}>
             {sqd0 ?? "—"}
           </span>
-          <span className="text-[11px] text-slate-400">{fmtDate(row.transaction_date)}</span>
-        </div>
-        {!open && row.comments && (
-          <p className="mt-1.5 truncate text-xs text-slate-400">{row.comments}</p>
-        )}
-      </button>
+        </td>
+        <td className="border-b border-slate-100 py-3 align-top">
+          <span className="text-xs text-slate-600">{fmtDate(row.transaction_date)}</span>
+        </td>
+      </tr>
 
-      {open && (
-        <div className="space-y-4 px-4 pb-4 text-xs sm:px-6">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
-            <Detail label="Sex · Age" value={`${row.sex ? titleCase(row.sex) : "—"} · ${row.age ?? "—"}`} />
-            <Detail label="Region" value={row.region ?? "—"} />
-            <Detail label="Email" value={row.email_address ?? "—"} />
-          </div>
+      {/* Always mounted so the height can animate in and out; the content itself mounts only while open */}
+      <tr id={detailsId}>
+        <td colSpan={colCount} className="p-0">
+          <AnimatePresence initial={false}>
+            {open && (
+              <motion.div
+                key="details"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{
+                  height: { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] },
+                  opacity: { duration: reduceMotion ? 0 : 0.2, ease: "easeOut" },
+                }}
+                className="overflow-hidden border-b border-slate-100 bg-slate-50/70"
+              >
+                <div className="space-y-5 px-5 pb-4 pt-3 text-xs">
+                  {/* Respondent */}
+                  <DetailGroup title="Respondent">
+                    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+                      <Detail label="Sex · Age" value={`${row.sex ? titleCase(row.sex) : "—"} · ${row.age ?? "—"}`} />
+                      <Detail label="Region" value={row.region ?? "—"} />
+                      <Detail label="Email" value={row.email_address ?? "—"} />
+                    </dl>
+                  </DetailGroup>
 
-          <div className="grid gap-4">
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-slate-400">Citizen&apos;s Charter</p>
-              <p className="text-slate-700">CC1: {row.cc1 != null ? CC1_LABELS[String(row.cc1)] ?? row.cc1 : "—"}</p>
-              <p className="text-slate-700">CC2: {row.cc2 != null ? CC2_LABELS[String(row.cc2)] ?? row.cc2 : "—"}</p>
-              <p className="text-slate-700">CC3: {row.cc3 != null ? CC3_LABELS[String(row.cc3)] ?? row.cc3 : "—"}</p>
-            </div>
+                  {/* Ratings */}
+                  <div className="grid gap-5 md:grid-cols-2 md:gap-8">
+                    <DetailGroup title="Citizen's Charter">
+                      <dl className="divide-y divide-slate-200/70 rounded-lg border border-slate-200 bg-white px-3">
+                        {([
+                          ["CC1", row.cc1, CC1_LABELS],
+                          ["CC2", row.cc2, CC2_LABELS],
+                          ["CC3", row.cc3, CC3_LABELS],
+                        ] as const).map(([k, v, labels]) => (
+                          <div key={k} className="flex items-baseline gap-3 py-2">
+                            <dt className="w-9 shrink-0 font-medium text-slate-500">{k}</dt>
+                            <dd className="min-w-0 text-slate-800">{v != null ? labels[String(v)] ?? v : "—"}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </DetailGroup>
 
-            <div className="space-y-1">
-              <p className="text-[11px] font-medium text-slate-400">Service quality</p>
-              {(["sqd1", "sqd2", "sqd3", "sqd4", "sqd5", "sqd6", "sqd7", "sqd8"] as const).map((k) => (
-                <div key={k} className="flex items-baseline justify-between gap-3">
-                  <span className="text-slate-600">{SQD_LABELS[k]}</span>
-                  <span className="shrink-0 text-slate-900">{row[k] ?? "—"}</span>
+                    <DetailGroup title="Service quality">
+                      <dl className="divide-y divide-slate-200/70 rounded-lg border border-slate-200 bg-white px-3">
+                        {(["sqd1", "sqd2", "sqd3", "sqd4", "sqd5", "sqd6", "sqd7", "sqd8"] as const).map((k) => (
+                          <div key={k} className="flex items-baseline justify-between gap-3 py-2">
+                            <dt className="text-slate-600">{SQD_LABELS[k]}</dt>
+                            <dd className="shrink-0 font-medium text-slate-900">{row[k] ?? "—"}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </DetailGroup>
+                  </div>
+
+                  {/* Comment */}
+                  <DetailGroup title="Comment">
+                    <p className="whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-700">
+                      {row.comments || <span className="text-slate-400">No comment</span>}
+                    </p>
+                  </DetailGroup>
+
+                  <p className="text-right text-[11px] text-slate-400">Created at {fmtCreatedAt(row.created_at)}</p>
                 </div>
-              ))}
-            </div>
-          </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </td>
+      </tr>
+    </Fragment>
+  );
+}
 
-          <Detail label="Comment" value={row.comments || "—"} />
-        </div>
-      )}
-    </div>
+function DetailGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h4 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">{title}</h4>
+      {children}
+    </section>
   );
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-medium text-slate-400">{label}</p>
-      <p className="break-words text-slate-800">{value}</p>
+      <dt className="text-[11px] font-medium text-slate-400">{label}</dt>
+      <dd className="break-words text-slate-800">{value}</dd>
     </div>
   );
 }

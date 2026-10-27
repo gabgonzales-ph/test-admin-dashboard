@@ -3,6 +3,9 @@ import { generateInsights } from "@/backend/utils/csm/csmInsightsGenerate";
 import { buildPackage } from "@/backend/utils/csm/csmInsightsPackage";
 import { validateOutput } from "@/backend/utils/csm/csmInsightsValidator";
 import type { Finding, InsightsResult, ModelOutput } from "@/backend/types/csm/csmInsights";
+import { mergeCommentCounts } from "@/backend/utils/csm/csmCommentCounts";
+
+const counts = mergeCommentCounts([{ theme: "waiting_time", sentiment: "negative", n: 4 }]);
 
 const mk = (
   id: string, label: string, kind: Finding["kind"], score: number,
@@ -102,4 +105,63 @@ describe("generateInsights", () => {
     expect(b.attempts).toBe(0);
     expect(fn).not.toHaveBeenCalled();
   });
+
+  it("passes comment counts to the model in the package", async () => {
+    const fn = vi.fn().mockResolvedValue(good);
+    await generateInsights(result, fn, counts);
+    const pkg = fn.mock.calls[0][0];
+    const sqd1 = pkg.findings.find((f: any) => f.id === "sqd1");
+    expect(sqd1.comments).toMatchObject({ negative: 4, total: 4 });
+    // Only SQD findings carry comments
+    const cc = pkg.findings.find((f: any) => f.id === "cc_visibility");
+    expect(cc.comments).toBeUndefined();
+  });
+
+  it("adds no comments to the package when no counts are passed", async () => {
+    const fn = vi.fn().mockResolvedValue(good);
+    await generateInsights(result, fn);
+    expect(fn.mock.calls[0][0].findings.every((f: any) => !("comments" in f))).toBe(true);
+  });
+
+  it("accepts text that cites a comment count from the package", async () => {
+    const withCount: ModelOutput = {
+      ...good,
+      insights: [
+        { text: "Responsiveness has 4 negative mentions about waiting time.", findingIds: ["sqd1"] },
+        good.insights[1],
+        good.insights[2],
+      ],
+    };
+    const fn = vi.fn().mockResolvedValue(withCount);
+    const r = await generateInsights(result, fn, counts);
+    expect(r.source).toBe("ai");
+    expect(r.attempts).toBe(1);
+  });
+
+  it("retries when the model cites a comment count that is not in the package", async () => {
+    const wrongCount: ModelOutput = {
+      ...good,
+      insights: [
+        { text: "Responsiveness has 9 negative mentions.", findingIds: ["sqd1"] },
+        good.insights[1],
+        good.insights[2],
+      ],
+    };
+    const fn = vi.fn().mockResolvedValueOnce(wrongCount).mockResolvedValueOnce(good);
+    const r = await generateInsights(result, fn, counts);
+    expect(r.source).toBe("ai");
+    expect(r.attempts).toBe(2);
+    expect(fn.mock.calls[1][1]!.some((e: string) => e.includes("the number 9"))).toBe(true);
+  });
+
+  it("validates the template fallback against a package that has comments", async () => {
+    const fn = vi.fn().mockResolvedValue(bad);
+    const r = await generateInsights(result, fn, counts);
+    expect(r.source).toBe("template");
+    expect(validateOutput(r.output, buildPackage(result, counts)).ok).toBe(true);
+
+    
+  });
+
+  
 });

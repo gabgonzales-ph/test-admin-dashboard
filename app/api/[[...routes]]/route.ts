@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 // CSM Excel export downloads the template from Supabase Storage and fills it
 // in-process; allow headroom beyond the platform default.
-export const maxDuration = 30
+export const maxDuration = 60
 
 async function handleRequest(request: Request) {
   try {

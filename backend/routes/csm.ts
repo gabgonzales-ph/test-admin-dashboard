@@ -7,6 +7,7 @@ import { authMiddleware } from "@/backend/middleware/auth";
 import { errorHandler, AppError } from "@/backend/middleware/error";
 
 import { resolveCsmScope, resolveOwnOffice } from "@/backend/utils/csm/csmScope";
+import { redactContactDetails } from "@/lib/csm/csmRedact";
 
 
 const ALL_OFFICES_NAME = "City Government of San Pablo";
@@ -625,8 +626,9 @@ export const csmStatsRoute = new Elysia()
           cc1: body.cc1, cc2, cc3,
           sqd0: body.sqd0, sqd1: body.sqd1, sqd2: body.sqd2, sqd3: body.sqd3, sqd4: body.sqd4,
           sqd5: body.sqd5, sqd6: body.sqd6, sqd7: body.sqd7, sqd8: body.sqd8,
-          comments: body.comments?.trim() || null,
+          comments: redactContactDetails(body.comments)?.trim().slice(0, 1000) || null,
           email_address: null,
+       
         })
         .select("id, control_no, transaction_date")
         .single();
@@ -652,6 +654,7 @@ export const csmStatsRoute = new Elysia()
         sqd0: SQD_T, sqd1: SQD_T, sqd2: SQD_T, sqd3: SQD_T, sqd4: SQD_T,
         sqd5: SQD_T, sqd6: SQD_T, sqd7: SQD_T, sqd8: SQD_T,
         comments: t.Optional(t.String({ maxLength: 1000 })),
+        
       }),
     },
   )

@@ -3,11 +3,15 @@
 // Focus areas were derived by the researchers, not by ARTA. They still need
 // review by the city's ARTA focal person before the framework is final.
 
+import type { Theme } from "@/backend/types/csm/csmComments";
+
 export interface FrameworkEntry {
   focusAreas: string[];
 }
 
 export const FRAMEWORK_STATUS = { reviewed: false } as const;
+
+
 
 export const RECOMMENDATION_FRAMEWORK: Record<string, FrameworkEntry> = {
   sqd1: {
@@ -110,5 +114,23 @@ export function getFocusAreas(findingId: string, hasFacilitiesComments = false):
   if (findingId === "sqd3" && hasFacilitiesComments) {
     return [...base, ...RECOMMENDATION_FRAMEWORK.sqd3_physical.focusAreas];
   }
+  
   return base;
+
+  
 }
+
+export const THEME_SQD_LINK: Record<Theme, { sqd: string | null; relatedOnly?: boolean }> = {
+  waiting_time:            { sqd: "sqd1" },
+  requirements_mismatch:   { sqd: "sqd2" },
+  complicated_process:     { sqd: "sqd3" },
+  hard_to_find_info:       { sqd: "sqd4" },
+  fees_costs:              { sqd: "sqd5" },
+  fairness_security:       { sqd: "sqd6" },
+  staff_courtesy:          { sqd: "sqd7" },
+  staff_slow:              { sqd: "sqd7" },
+  request_denied_or_unmet: { sqd: "sqd8" },
+  physical_facilities:     { sqd: "sqd3", relatedOnly: true }, // "related to", never "explains"
+  online_system:           { sqd: null },
+  other:                   { sqd: null },
+};

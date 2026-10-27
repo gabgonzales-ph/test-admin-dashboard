@@ -8,7 +8,6 @@ import {
   FileSpreadsheet,
   FileText,
   Lock,
-  QrCode,
   Search,
   X,
   type LucideIcon,
@@ -18,7 +17,6 @@ import type { ArchiveYear, Mode, Office } from "../shared";
 /* ---------- Header: title, year/archives toggle and filters ---------- */
 
 export type ExportFormat = "csv" | "excel";
-type MenuAction = ExportFormat | "qr";
 
 export type FilterBarProps = {
   offices: Office[];
@@ -29,7 +27,6 @@ export type FilterBarProps = {
   dateTo: string;
   setDateTo: (v: string) => void;
   onExport: (format: ExportFormat) => void;
-  onGenerateQr: () => void;
   exporting: boolean;
   mode: Mode;
   thisYear: number;
@@ -115,7 +112,6 @@ export function FilterBar({
   dateTo,
   setDateTo,
   onExport,
-  onGenerateQr,
   exporting,
   mode,
   thisYear,
@@ -217,7 +213,6 @@ export function FilterBar({
 
       <ExportMenu
         onExport={onExport}
-        onGenerateQr={onGenerateQr}
         exporting={exporting}
         dataExportDisabled={exportDisabled}
         dataExportDisabledReason={exportDisabledReason}
@@ -228,17 +223,15 @@ export function FilterBar({
 
 /* ---------- Export dropdown ---------- */
 
-const EXPORT_OPTIONS: { action: MenuAction; label: string; icon: LucideIcon }[] = [
+const EXPORT_OPTIONS: { action: ExportFormat; label: string; icon: LucideIcon }[] = [
   { action: "csv", label: "CSV File", icon: FileText },
   { action: "excel", label: "Excel Template", icon: FileSpreadsheet },
-  { action: "qr", label: "Generate CSM QR", icon: QrCode },
 ];
 
 function ExportMenu({
-  onExport, onGenerateQr, exporting, dataExportDisabled, dataExportDisabledReason,
+  onExport, exporting, dataExportDisabled, dataExportDisabledReason,
 }: {
   onExport: (format: ExportFormat) => void;
-  onGenerateQr: () => void;
   exporting: boolean;
   dataExportDisabled: boolean;
   dataExportDisabledReason?: string;
@@ -317,11 +310,10 @@ function ExportMenu({
     }
   };
 
-  const choose = (action: MenuAction) => {
-    if (action !== "qr" && dataExportDisabled) return;
-    closeMenu(action !== "qr");
-    if (action === "qr") onGenerateQr();
-    else onExport(action);
+  const choose = (action: ExportFormat) => {
+    if (dataExportDisabled) return;
+    closeMenu(true);
+    onExport(action);
   };
 
   return (
@@ -355,7 +347,7 @@ function ExportMenu({
         >
           {EXPORT_OPTIONS.map((opt, i) => {
             const Icon = opt.icon;
-            const itemDisabled = opt.action !== "qr" && dataExportDisabled;
+            const itemDisabled = dataExportDisabled;
             return (
               <button
                 key={opt.action}

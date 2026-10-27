@@ -6,6 +6,9 @@ export interface ValidationResult { ok: boolean; errors: string[] }
 // "Very Satisfactory" must be tested before "Satisfactory"
 const TIERS: Tier[] = ["Very Satisfactory", "Outstanding", "Satisfactory", "Fair", "Poor"];
 
+// Comments about these findings may be "related to" a score, never its cause.
+const CAUSAL = /\b(explain|explains|explained|because|caused?|due to|result of)\b/i;
+
 interface Num { raw: string; value: number; decimals: number }
 
 // Pulls numbers out of text, ignoring digits inside item labels and SQD1/CC2-style codes.
@@ -34,6 +37,38 @@ function tiersMentioned(text: string): Tier[] {
   return found;
 }
 
+
+const BANNED_OPENER = /^\s*this report\b/i;
+const BANNED_WORDS = /\b(report|findings include|multiple|various)\b/i;
+
+function checkSummary(text: string, pkg: InsightsPackage, labels: string[]): string[] {
+  const e: string[] = [];
+  const sentences = text.trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+  if (sentences.length > 3) e.push("summary: must be at most 3 sentences.");
+  if (BANNED_OPENER.test(text) || BANNED_WORDS.test(text))
+    e.push('summary: do not describe the report; avoid "report", "findings include", "multiple" and "various". State the results directly.');
+
+  for (const f of pkg.findings)
+    if (f.kind === "service" && text.includes(f.label))
+      e.push(`summary: do not name services ("${f.label}").`);
+
+  const nums = extractNumbers(text, labels);
+  if (!pkg.findings.some((f) => nums.some((n) => roundsTo(f.score, n))))
+    e.push("summary: must cite at least one item's score.");
+
+  const h = pkg.highlights;
+  if (h) {
+    const byId = new Map(pkg.findings.map((f) => [f.id, f]));
+    const lowest = h.lowest.map((id) => byId.get(id)).filter(Boolean)[0];
+    if (lowest && !text.includes(lowest.label))
+      e.push(`summary: must mention the lowest-scoring item "${lowest.label}" with its score and tier.`);
+    const overall = h.overallId ? byId.get(h.overallId) : undefined;
+    if (overall && !nums.some((n) => roundsTo(overall.score, n)))
+      e.push(`summary: must state the overall satisfaction score ${overall.score}%.`);
+  }
+  return e;
+}
+
 export function validateOutput(raw: unknown, pkg: InsightsPackage): ValidationResult {
   if (!raw || typeof raw !== "object") {
     return { ok: false, errors: ["Output must be a JSON object."] };
@@ -57,10 +92,14 @@ export function validateOutput(raw: unknown, pkg: InsightsPackage): ValidationRe
       f.score,
       f.nEligible,
       ...(f.rankAmongSqd !== null ? [f.rankAmongSqd] : []),
+      ...(f.comments
+        ? [f.comments.positive, f.comments.negative, f.comments.neutral, f.comments.total]
+        : []),
     ]),
   ];
 
-  // Every number must exist in the findings; very-small-sample services need the exact phrase.
+  // Every number must exist in the findings; very-small-sample services need the exact phrase;
+  // comments about relatedOnly findings must not be worded as a cause.
   const checkText = (where: string, text: unknown, ids: string[]): boolean => {
     if (typeof text !== "string" || !text.trim()) {
       errors.push(`${where}: text must be a non-empty string.`);
@@ -70,16 +109,27 @@ export function validateOutput(raw: unknown, pkg: InsightsPackage): ValidationRe
       if (!allowed.some((a) => roundsTo(a, n)))
         errors.push(`${where}: the number ${n.raw} does not appear in the findings.`);
     }
+
+    // Loop 1: very-small-sample phrase (original rule)
     for (const f of pkg.findings) {
       if (!f.verySmallSample) continue;
       const mentioned = ids.includes(f.id) || text.includes(f.label);
       if (mentioned && !text.toLowerCase().includes(`based on only ${f.nEligible} answers`))
         errors.push(`${where}: "${f.label}" has only ${f.nEligible} answers, so the text must say "based on only ${f.nEligible} answers".`);
     }
+
+    // Loop 2: relatedOnly wording (new, separate)
+    for (const f of pkg.findings) {
+      if (!f.comments?.relatedOnly) continue;
+      const mentioned = ids.includes(f.id) || text.includes(f.label);
+      if (mentioned && CAUSAL.test(text))
+        errors.push(`${where}: comments about "${f.label}" are only related to the score; do not say they explain or cause it.`);
+    }
     return true;
   };
 
-  checkText("summary", o.summary, []);
+  if (checkText("summary", o.summary, []))
+  errors.push(...checkSummary(o.summary as string, pkg, labels));
 
   o.insights!.forEach((ins, i) => {
     const where = `insights[${i}]`;

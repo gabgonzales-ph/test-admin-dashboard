@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GapInsight, InsightsResult, ModelOutput } from "@/backend/types/csm/csmInsights";
+import type { CommentCounts } from "@/backend/utils/csm/csmCommentCounts";
+import type { ClassifyResult } from "@/backend/utils/csm/csmCommentClassify";
 
 export type InsightsPayload = {
   source: "ai" | "template";
@@ -11,6 +13,8 @@ export type InsightsPayload = {
   errors: string[];
   analysis: InsightsResult;
   generated_at: string;
+    comments?: { counts: CommentCounts; status: ClassifyResult }; // absent in older cached results
+
 };
 
 export type InsightsState =
@@ -148,4 +152,143 @@ export function useCsmInsights({
   );
 
   return { state, generating, retryIn, notice, generate };
+}
+
+export type MentionItem = {
+  id: number;
+  control_no: string | null;
+  service: string | null;
+    office_name: string | null;
+  transaction_date: string;
+  text: string;
+  mentions: { theme: string; sentiment: "positive" | "neutral" | "negative" }[];
+  service_name: string | null
+};
+
+export function useCommentMentions({
+  findingId, officeId, dateFrom, dateTo,
+}: { findingId: string; officeId: string; dateFrom: string; dateTo: string }) {
+  const [items, setItems] = useState<MentionItem[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+
+  const load = useCallback(async (more: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    setLoading(true);
+    setError(null);
+    try {
+      const p = new URLSearchParams({ finding_id: findingId });
+      if (officeId) p.set("office_id", officeId);
+      if (dateFrom) p.set("date_from", dateFrom);
+      if (dateTo) p.set("date_to", dateTo);
+      if (more && cursor != null) p.set("cursor_id", String(cursor));
+
+      const res = await fetch(`/api/csm-response/insights/comments?${p.toString()}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(errorMessage(json, "Couldn't load comments."));
+        return;
+      }
+      const d = json?.data as { items: MentionItem[]; next_cursor: number | null };
+      setItems((prev) => (more ? [...prev, ...d.items] : d.items));
+      setCursor(d.next_cursor ?? null);
+      setLoaded(true);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      busy.current = false;
+      setLoading(false);
+    }
+  }, [findingId, officeId, dateFrom, dateTo, cursor]);
+
+  return { items, hasMore: cursor != null, loading, loaded, error, load };
+}
+export type SuggestionItem = {
+  id: number;
+  control_no: string | null;
+  service: string | null;
+  office_name: string | null;
+  text: string;
+};
+
+const scopeQuery = (officeId: string, dateFrom: string, dateTo: string) => {
+  const p = new URLSearchParams();
+  if (officeId) p.set("office_id", officeId);
+  if (dateFrom) p.set("date_from", dateFrom);
+  if (dateTo) p.set("date_to", dateTo);
+  return p;
+};
+
+// Which SQD groups have suggestions (fetched when the box is first opened)
+export function useSuggestionGroups({ officeId, dateFrom, dateTo }: { officeId: string; dateFrom: string; dateTo: string }) {
+  const [groups, setGroups] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+
+  const load = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/csm-response/insights/suggestions/groups?${scopeQuery(officeId, dateFrom, dateTo)}`,
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok) { setError(errorMessage(json, "Couldn't load suggestions.")); return; }
+      setGroups((json?.data?.groups as string[]) ?? []);
+      setLoaded(true);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      busy.current = false;
+      setLoading(false);
+    }
+  }, [officeId, dateFrom, dateTo]);
+
+  return { groups, loading, loaded, error, load };
+}
+
+// Comments for one group, 10 per page (fetched when that group is first opened)
+export function useSuggestionList({
+  group, officeId, dateFrom, dateTo,
+}: { group: string; officeId: string; dateFrom: string; dateTo: string }) {
+  const [items, setItems] = useState<SuggestionItem[]>([]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+
+  const load = useCallback(async (more: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    setLoading(true);
+    setError(null);
+    try {
+      const p = scopeQuery(officeId, dateFrom, dateTo);
+      p.set("group", group);
+      if (more && cursor != null) p.set("cursor_id", String(cursor));
+      const res = await fetch(`/api/csm-response/insights/suggestions?${p}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) { setError(errorMessage(json, "Couldn't load suggestions.")); return; }
+      const d = json?.data as { items: SuggestionItem[]; next_cursor: number | null };
+      setItems((prev) => (more ? [...prev, ...d.items] : d.items));
+      setCursor(d.next_cursor ?? null);
+      setLoaded(true);
+    } catch {
+      setError("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      busy.current = false;
+      setLoading(false);
+    }
+  }, [group, officeId, dateFrom, dateTo, cursor]);
+
+  return { items, hasMore: cursor != null, loading, loaded, error, load };
 }

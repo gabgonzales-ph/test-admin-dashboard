@@ -3,6 +3,8 @@ import { generate } from "@/backend/utils/csm/csmGemini";
 import { buildPackage } from "@/backend/utils/csm/csmInsightsPackage";
 import { validateOutput } from "@/backend/utils/csm/csmInsightsValidator";
 import { buildFallback } from "@/backend/utils/csm/csmInsightsFallback";
+import type { CommentCounts } from "@/backend/utils/csm/csmCommentCounts";
+
 import type {
   InsightsResult,
   InsightsPackage,
@@ -46,8 +48,9 @@ const clean = (o: ModelOutput): ModelOutput => ({
 export async function generateInsights(
   result: InsightsResult,
   generateFn: GenerateFn = generate,
+  counts?: CommentCounts,
 ): Promise<InsightsResponse> {
-  const pkg = buildPackage(result);
+  const pkg = buildPackage(result, counts);
 
   const template = (
     attempts: number,

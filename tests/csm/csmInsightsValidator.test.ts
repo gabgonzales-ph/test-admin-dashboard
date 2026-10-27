@@ -80,6 +80,16 @@ describe("validateOutput", () => {
     expect(errs(o)).toContain("based on only 4 answers");
   });
 
+  it("accepts a very-small-sample service in an insight when the phrase is present", () => {
+    // `good` already carries Service B with the phrase in its third insight
+    expect(validateOutput(good, pkg).ok).toBe(true);
+  });
+
+  it("rejects naming a service in the summary, even with the phrase", () => {
+    const o = { ...good, summary: "Based on 10 responses, Service B is Poor at 50%, based on only 4 answers." };
+    expect(errs(o)).toContain("do not name services");
+  });
+
   it("rejects a suggestion that changes the tier", () => {
     expect(errs(withSuggestion(0, { text: "CC Visibility scored 42.86% (Fair). Review size and readability." }))).toContain('mentions the tier "Fair"');
   });
@@ -115,11 +125,4 @@ describe("buildFallback", () => {
     const fb = buildFallback(pkg);
     expect(JSON.stringify(fb)).not.toContain("Service B");
   });
-});
-
-it("requires the phrase when a very-small-sample service is named in the summary", () => {
-  const bad = { ...good, summary: "Based on 10 responses, Service B is Poor at 50%." };
-  expect(errs(bad)).toContain("based on only 4 answers");
-  const ok = { ...good, summary: "Based on 10 responses, Service B is Poor at 50%, based on only 4 answers." };
-  expect(validateOutput(ok, pkg).ok).toBe(true);
 });

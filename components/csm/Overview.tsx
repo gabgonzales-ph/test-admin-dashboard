@@ -2,18 +2,18 @@
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { ClipboardCheck, Eye, EyeOff, LayoutDashboard, List, Trophy, Users2, Hash } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ClipboardCheck, Smile, Eye, EyeOff, LayoutDashboard, List, QrCode, Trophy, Users2, Hash } from "lucide-react";
 
 import { CSMHeader, type ExportFormat } from "./ui/header";
 import { StatCard, CCStatCard } from "./ui/statcards";
 import { Card, DemoTable, CCTable, SkeletonRows, EmptyRow } from "./ui/tables";
-import { LogsPanel } from "./ui/logs";
+import { LogsView } from "./ui/logs";
 import { GenerateQr } from "./ui/qrmodal";
 import { downloadQrs } from "./ui/qrdownload";
 import { RankingView } from "./ui/ranking";
-import { InsightsPanel } from "./ui/insights";
-import { InsightsFab } from "./ui/InsightsFab";
+import { InsightsPanel } from "./ui/InsightsPanel";
+import { ActionsFab, GeminiIcon, type FabAction } from "./ui/ActionsFab";
 
 import {
   AGE_LABELS, CC1_LABELS, CC2_LABELS, CC3_LABELS, CC_EXCLUDED, SQD0_LEGEND, SQD_COLUMNS, SQD_LABELS,
@@ -52,21 +52,19 @@ export default function ReportTab() {
   const [noArchive, setNoArchive] = useState(false);
 
   const [showUnavailed, setShowUnavailed] = useState(false);
+  const unavailedRef = useRef<HTMLDivElement>(null);
 
-  const [showLogs, setShowLogs] = useState(false);
   const [logs, setLogs] = useState<LogRowData[]>([]);
   const [logsCursor, setLogsCursor] = useState<LogCursor | null>(null);
   const [logsLoading, setLogsLoading] = useState(false);
   const [logsError, setLogsError] = useState(false);
-  const logsBtnRef = useRef<HTMLButtonElement>(null);
   const [showInsights, setShowInsights] = useState(false);
-const insightsBtnRef = useRef<HTMLButtonElement>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
 
-  const reduceMotion = useReducedMotion();
 
   const [showQr, setShowQr] = useState(false);
 
-  const [view, setView] = useState<"dashboard" | "ranking">("dashboard");
+  const [view, setView] = useState<"dashboard" | "ranking" | "logs">("dashboard");
   const [ranking, setRanking] = useState<RankingRow[]>([]);
   const [rankingLoading, setRankingLoading] = useState(false);
   const [rankingError, setRankingError] = useState(false);
@@ -197,7 +195,13 @@ const insightsBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => { if (mode === "archive") setView("dashboard"); }, [mode]);
   useEffect(() => { if (mode === "archive") setShowInsights(false); }, [mode]);
-  useEffect(() => { if (restricted) setView("dashboard"); }, [restricted]);
+  useEffect(() => { if (restricted) setView((v) => (v === "ranking" ? "dashboard" : v)); }, [restricted]);
+
+  const showLogs = view === "logs";
+
+  const toggleLogs = useCallback(() => {
+    setView((v) => (v === "logs" ? "dashboard" : "logs"));
+  }, []);
 
   const toggleRanking = useCallback(() => {
     if (restricted) return;
@@ -340,34 +344,56 @@ const insightsBtnRef = useRef<HTMLButtonElement>(null);
     }
   }, [showLogs, fetchLogs]);
 
-  useEffect(() => { if (mode === "archive") setShowLogs(false); }, [mode]);
-
-  useEffect(() => {
-    if (!showLogs) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = prev; };
-  }, [showLogs]);
-
-  const closeLogs = useCallback(() => {
-    setShowLogs(false);
-    logsBtnRef.current?.focus();
-  }, []);
-
   const openInsights = useCallback(() => {
-  setShowLogs(false);
   setShowInsights((v) => !v);
 }, []);
 const closeInsights = useCallback(() => {
   setShowInsights(false);
-  insightsBtnRef.current?.focus();
+  fabRef.current?.focus();
 }, []);
 
+
+  // Floating menu entries. Archived years have no insights/ratings/logs; restricted users have no ranking.
+  const qrAction: FabAction = {
+    id: "qr",
+    label: "Generate CSM QR",
+    icon: QrCode,
+    onSelect: handleGenerateQr,
+    disabled: exporting,
+  };
+
+  // Floating menu entries. Archived years only get the QR action (no insights/ratings/logs);
+  // restricted users have no ranking view.
+  const fabActions: FabAction[] =
+    mode === "archive"
+      ? [qrAction]
+      : [
+          { id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: openInsights },
+          ...(restricted
+            ? []
+            : [{
+                id: "ratings",
+                label: view === "ranking" ? "Back to Dashboard" : "View Office Ratings",
+                icon: view === "ranking" ? LayoutDashboard : Trophy,
+                onSelect: toggleRanking,
+                disabled: loading,
+                active: view === "ranking",
+              } satisfies FabAction]),
+          {
+            id: "logs",
+            label: view === "logs" ? "Back to Dashboard" : "Response Logs",
+            icon: view === "logs" ? LayoutDashboard : List,
+            onSelect: toggleLogs,
+            active: view === "logs",
+          },
+          qrAction,
+        ];
 
   const scopeLabel = `${offices.find((o) => o.id === officeId)?.name ?? "All offices"} · ${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
 
   /* ---------- Table computations ---------- */
 
+  const sqd0Row = (stats?.sqd ?? []).find((r) => r.dim === "sqd0");
   const sqd18Rows = (stats?.sqd ?? []).filter((r) => r.dim !== "sqd0");
   const sqd18Sum = (key: (typeof SQD_COLUMNS)[number]["key"] | "total") =>
     sqd18Rows.reduce((s, r) => s + (Number(r[key]) || 0), 0);
@@ -375,6 +401,13 @@ const closeInsights = useCallback(() => {
   const services = stats?.services ?? [];
   const svcTotal = services.reduce((s, r) => s + Number(r.total_responses ?? 0), 0);
   const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
+
+  // Pan to the top of the unavailed-services list when it is revealed.
+  useEffect(() => {
+    if (!showUnavailed) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    unavailedRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  }, [showUnavailed]);
 
   const unavailed = useMemo(() => {
     if (mode === "archive" || loading || !stats) return [];
@@ -437,7 +470,7 @@ const closeInsights = useCallback(() => {
   }
 
   return (
-    <div className={`relative transition-[padding] duration-300 ${showInsights && mode === "current" ? "xl:pr-[32rem]" : ""}`}>     
+    <div className="relative">
      <div className="space-y-6">
         <CSMHeader
           offices={offices}
@@ -448,7 +481,6 @@ const closeInsights = useCallback(() => {
           dateTo={dateTo}
           setDateTo={setDateTo}
           onExport={exportFile}
-          onGenerateQr={handleGenerateQr}
           exporting={exporting}
           mode={mode}
           setMode={setMode}
@@ -491,52 +523,29 @@ const closeInsights = useCallback(() => {
         )}
 
         {/* Stat cards */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             index={0}
             icon={Hash}
             tone="emerald"
             label="Total responses"
             value={loading ? null : (stats?.total_responses ?? 0).toLocaleString()}
-            action={
-              mode === "current" && (
-                <button
-                  ref={logsBtnRef}
-                  type="button"
-                  onClick={() => { setShowInsights(false); setShowLogs(true); }}
-                  aria-label="View recent responses"
-                  aria-haspopup="dialog"
-                  title="View recent responses"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                >
-                  <List className="h-4 w-4" />
-                </button>
-              )
-            }
-            footer={
-              restricted ? undefined : (
-                <button
-                  type="button"
-                  onClick={toggleRanking}
-                  disabled={mode === "archive" || loading}
-                  aria-pressed={view === "ranking"}
-                  title={mode === "archive" ? "Office ranking isn't available for archived years yet" : undefined}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-                >
-                  {view === "ranking" ? (
-                    <><LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" /> Back to Dashboard</>
-                  ) : (
-                    <><Trophy className="h-3.5 w-3.5" aria-hidden="true" /> View Office Ratings</>
-                  )}
-                </button>
-              )
-            }
           />
 
           <CCStatCard index={1} items={ccItems} loading={loading} />
 
           <StatCard
             index={2}
+            icon={Smile}
+            tone="violet"
+            label="Overall Satisfaction (SQD0)"
+            value={loading ? null : fmtPct(sqd0Row?.overall_rating ?? null)}
+            legend={SQD0_LEGEND}
+            interpretation={loading ? null : interpret(sqd0Row?.overall_rating ?? null, SQD0_LEGEND)}
+          />
+
+          <StatCard
+            index={3}
             icon={ClipboardCheck}
             tone="sky"
             label="Total overall score (SQD1-8)"
@@ -555,6 +564,19 @@ const closeInsights = useCallback(() => {
             dateFrom={dateFrom}
             dateTo={dateTo}
             onSelectOffice={selectOfficeFromRanking}
+          />
+        )}
+
+        {view === "logs" && (
+          <LogsView
+            rows={logs}
+            loading={logsLoading}
+            error={logsError}
+            hasMore={Boolean(logsCursor)}
+            showOffice={!officeId}
+            dateFrom={dateFrom}
+            dateTo={dateTo}
+            onLoadMore={() => logsCursor && fetchLogs(logsCursor)}
           />
         )}
 
@@ -766,9 +788,10 @@ const closeInsights = useCallback(() => {
 
               {showUnavailed && mode === "current" && (
                 <motion.div
+                  ref={unavailedRef}
                   initial={{ opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4"
+                  className="mt-5 scroll-mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4"
                 >
                   <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
                     Unavailed services ({unavailed.length})
@@ -793,45 +816,11 @@ const closeInsights = useCallback(() => {
       </div>
 
       {typeof document !== "undefined" &&
-        createPortal(
-          <InsightsFab
-            onOpen={openInsights}
-            open={showInsights}
-            disabled={mode === "archive"}
-            disabledReason="Not available for archived years."
-            buttonRef={insightsBtnRef}
-          />,
-          document.body
-        )}
+        createPortal(<ActionsFab actions={fabActions} buttonRef={fabRef} />, document.body)}
 
       {typeof document !== "undefined" &&
         createPortal(
           <AnimatePresence>
-            {showLogs && mode === "current" && (
-              <div key="logs-overlay" className="fixed inset-0 z-50">
-                <motion.div
-                  className="absolute inset-0 bg-slate-900/30"
-                  onClick={closeLogs}
-                  aria-hidden="true"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
-                />
-                <LogsPanel
-                  rows={logs}
-                  loading={logsLoading}
-                  error={logsError}
-                  hasMore={Boolean(logsCursor)}
-                  showOffice={!officeId}
-                  scopeLabel={scopeLabel}
-                  onLoadMore={() => logsCursor && fetchLogs(logsCursor)}
-                  onBack={closeLogs}
-                />
-                
-              </div>
-            )}
-
              {showInsights && mode === "current" && (
               <InsightsPanel
                 key="insights"

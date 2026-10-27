@@ -86,6 +86,9 @@ export interface PackageFinding {
   rankAmongSqd: number | null;
   verySmallSample: boolean;
   allowedFocusAreas: string[];
+    comments?: PackageComments;   // absent = no analyzed comments for this item
+    
+
 }
 export interface InsightsPackage {
   totalResponses: number;
@@ -101,3 +104,22 @@ export interface ModelOutput {
   suggestions: ModelSuggestion[];
 }
 
+export interface PackageComments {
+  positive: number;
+  negative: number;
+  neutral: number;
+  total: number;           // theme mentions, not distinct comments
+  themes: string[];        // plain-English theme names, never comment text
+  relatedOnly: boolean;    // SQD3 facilities-only: "related to", never "explains"
+}
+
+export interface PackageHighlights {
+  overallId: string | null;   // "sqd0" when it is rated
+  lowest: string[];           // up to 2 lowest-scoring SQD/CC ids
+  highest: string | null;     // best-scoring SQD/CC id not in `lowest`
+}
+export interface InsightsPackage {
+  totalResponses: number;
+  findings: PackageFinding[];
+  highlights?: PackageHighlights; // absent in hand-built packages and older callers
+}
