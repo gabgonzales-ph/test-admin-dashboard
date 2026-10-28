@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { EntryForm } from "./entry/entryform";
-import { EntryLogs } from "./entry/entrylogs";
+import { EntryForm } from "./manual-entry/entryform";
+import { EntryLogs } from "./manual-entry/entrylogs";
 
 const currentYearManila = () =>
   Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date()));

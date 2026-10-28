@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronRight, List } from "lucide-react";
-import { Card, EmptyRow, SkeletonRows } from "./tables";
+import { Card, EmptyRow, SkeletonRows } from "./Tables";
 import {
   CC1_LABELS,
   CC2_LABELS,

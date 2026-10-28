@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import { BarChart3, PenLine } from "lucide-react";
-import DashboardTab from "./csm/Dashboard";
-import ManualEntryTab from "./csm/ManualEntry";
+import DashboardTab from "./csm/DashboardTab";
+import ManualEntryTab from "./csm/ManualEntryTab";
 
 type Tab = "report" | "entry";
 
