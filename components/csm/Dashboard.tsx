@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { ClipboardCheck, Smile, Eye, EyeOff, LayoutDashboard, List, QrCode, Trophy, Users2, Hash } from "lucide-react";
+import { ClipboardCheck, Smile, Eye, EyeOff, LayoutDashboard, List, QrCode, Trophy, Users2, Hash, Podium } from "lucide-react";
 
 import { CSMHeader, type ExportFormat } from "./ui/header";
 import { StatCard, CCStatCard } from "./ui/statcards";
@@ -29,7 +29,7 @@ type CsmScope = {
   office_name: string | null;
 };
 
-export default function ReportTab() {
+export default function DashboardTab() {
   const thisYear = getCurrentYear();
 
   const [scope, setScope] = useState<CsmScope | null>(null);
@@ -374,7 +374,7 @@ const closeInsights = useCallback(() => {
             : [{
                 id: "ratings",
                 label: view === "ranking" ? "Back to Dashboard" : "View Office Ratings",
-                icon: view === "ranking" ? LayoutDashboard : Trophy,
+                icon: view === "ranking" ? LayoutDashboard : Podium,
                 onSelect: toggleRanking,
                 disabled: loading,
                 active: view === "ranking",

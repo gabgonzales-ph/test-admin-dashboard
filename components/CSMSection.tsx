@@ -2,14 +2,14 @@
 
 import { useRef, useState } from "react";
 import { BarChart3, PenLine } from "lucide-react";
-import ReportTab from "./csm/Overview";
-import FeedbackEntryTab from "./csm/FeedbackEntry";
+import DashboardTab from "./csm/Dashboard";
+import ManualEntryTab from "./csm/ManualEntry";
 
 type Tab = "report" | "entry";
 
 const TABS: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
-  { id: "report", label: "Overview", icon: BarChart3 },
-  { id: "entry", label: "Feedback Entry", icon: PenLine },
+  { id: "report", label: "Dashboard", icon: BarChart3 },
+  { id: "entry", label: "Manual Entry", icon: PenLine },
 ];
 
 export default function CSMSection() {
@@ -55,7 +55,7 @@ export default function CSMSection() {
       </div>
 
       <div role="tabpanel" id={`csm-panel-${tab}`} aria-labelledby={`csm-tab-${tab}`} className="pt-2">
-        {tab === "report" ? <ReportTab /> : <FeedbackEntryTab />}
+        {tab === "report" ? <DashboardTab /> : <ManualEntryTab />}
       </div>
     </div>
   );

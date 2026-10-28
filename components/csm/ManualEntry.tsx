@@ -15,7 +15,7 @@ const MONTHS = [
 
 type Summary = { office_name: string; services: string[]; total: number };
 
-export default function FeedbackEntryTab() {
+export default function ManualEntryTab() {
   const year = currentYearManila();
   const [period, setPeriod] = useState<string>("all"); // "all" or "01".."12"
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -45,13 +45,13 @@ export default function FeedbackEntryTab() {
         `/api/csm-response/written/summary?date_from=${dateFrom}&date_to=${dateTo}`
       );
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(json?.error?.message ?? json?.message ?? "Couldn't load Feedback Entry.");
+      if (!res.ok) throw new Error(json?.error?.message ?? json?.message ?? "Couldn't load Manual Entry.");
       if (id !== reqId.current) return;
       setSummary(json.data);
       setError(null);
     } catch (e) {
       if (id !== reqId.current) return;
-      setError(e instanceof Error ? e.message : "Couldn't load Feedback Entry.");
+      setError(e instanceof Error ? e.message : "Couldn't load Manual Entry.");
     } finally {
       if (id === reqId.current) setLoading(false);
     }
@@ -73,7 +73,7 @@ export default function FeedbackEntryTab() {
   return (
     <div className="space-y-6 pt-4">
       <div>
-        <h2 className="text-3xl font-semibold tracking-tight text-slate-900">Feedback Entry</h2>
+        <h2 className="text-3xl font-semibold tracking-tight text-slate-900">Manual Entry</h2>
         <p className="mt-1 text-md text-slate-500">
           Encode written responses{summary ? ` for ${summary.office_name}` : ""}.
         </p>

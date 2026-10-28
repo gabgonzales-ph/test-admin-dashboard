@@ -592,7 +592,7 @@ export const csmStatsRoute = new Elysia()
     },
   )
 
-  // ---------- Feedback Entry (written responses) ----------
+  // ---------- Manual Entry (written responses) ----------
   .post(
     "/csm-response/written",
     async ({ body, set, user }) => {

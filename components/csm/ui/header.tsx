@@ -73,7 +73,7 @@ export function CSMHeader({
               mode === "archive" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
-            History
+            Archives
           </button>
         </div>
       </div>

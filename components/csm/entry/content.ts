@@ -26,7 +26,7 @@ export function extractArray<T>(json: unknown): T[] {
 export const CC2_NA_VALUE = 5;
 export const CC3_NA_VALUE = 4;
 
-// English only: Feedback Entry has no language toggle and no email field.
+// English only: Manual Entry has no language toggle and no email field.
 export const t = {
   clientTypeLabel: "Client type",
   clientTypes: { citizen: "Citizen", business: "Business", government: "Government" } as Record<ClientType, string>,
