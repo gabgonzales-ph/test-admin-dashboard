@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardCheck } from "lucide-react";
-import { Card, SkeletonRows, EmptyRow } from "../ui/Tables";
+import { Card, SkeletonRows, EmptyRow } from "../ui/tables";
 import { SQD_COLUMNS, SQD_LABELS, fmtPct, fmtPct2, ratingTone, type CSMStats } from "../shared";
 
 type SqdRow = CSMStats["sqd"][number];

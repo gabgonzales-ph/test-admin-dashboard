@@ -1,7 +1,7 @@
 "use client";
 
 import { Users2 } from "lucide-react";
-import { Card, DemoTable } from "../ui/Tables";
+import { Card, DemoTable } from "../ui/tables";
 import { AGE_LABELS, titleCase, type CSMStats } from "../shared";
 
 export function DemographicCard({ stats, loading }: { stats: CSMStats | null; loading: boolean }) {

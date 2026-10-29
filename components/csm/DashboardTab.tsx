@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CSMHeader } from "./ui/Header";
-import { LogsView } from "./ui/Logs";
+import { CSMHeader } from "./ui/header";
+import { LogsView } from "./ui/logs";
 import { RankingView } from "./ui/OfficeRatings";
 
 import { DashboardBanners } from "./dashboard/Banners";

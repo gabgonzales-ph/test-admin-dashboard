@@ -1,7 +1,7 @@
 "use client";
 
 import { ClipboardCheck, Hash, Smile } from "lucide-react";
-import { StatCard, CCStatCard } from "../ui/StatCards";
+import { StatCard, CCStatCard } from "../ui/satcards";
 import {
   CC1_LABELS, CC2_LABELS, CC3_LABELS, SQD0_LEGEND, ccBreakdown, fmtPct, interpret,
   type CCItem, type CSMStats,

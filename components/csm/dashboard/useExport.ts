@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { ExportFormat } from "../ui/Header";
+import type { ExportFormat } from "../ui/header";
 import { downloadQrs } from "../ui/qrdownload";
 import type { Mode } from "../shared";
 import type { CsmScope } from "./types";

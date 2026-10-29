@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown, Podium } from "lucide-react";
-import { Card, EmptyRow, SkeletonRows } from "./Tables";
+import { Card, EmptyRow, SkeletonRows } from "./tables";
 import {
   RANKING_MIN_RESPONSES,
   fmtDate,

@@ -1,7 +1,7 @@
 "use client";
 
 import { Eye } from "lucide-react";
-import { Card, CCTable } from "../ui/Tables";
+import { Card, CCTable } from "../ui/tables";
 import { CC1_LABELS, CC2_LABELS, CC3_LABELS, CC_EXCLUDED, type CSMStats } from "../shared";
 
 export function CitizensCharterCard({ stats, loading }: { stats: CSMStats | null; loading: boolean }) {

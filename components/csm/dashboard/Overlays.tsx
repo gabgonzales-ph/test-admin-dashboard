@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence } from "framer-motion";
 import { ActionsFab, type FabAction } from "../ui/ActionsFab";
 import { InsightsPanel } from "../ui/InsightsPanel";
-import { GenerateQr } from "../ui/QrModal";
+import { GenerateQr } from "../ui/qrmodal";
 import type { Mode, Office } from "../shared";
 
 // Everything that floats above the page: the Actions menu, the Insights panel and the QR modal.

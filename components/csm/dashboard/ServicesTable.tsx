@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ClipboardCheck, Eye, EyeOff } from "lucide-react";
-import { Card, SkeletonRows, EmptyRow } from "../ui/Tables";
+import { Card, SkeletonRows, EmptyRow } from "../ui/tables";
 import { distributePct, fmtPct, ratingTone, type CSMStats, type Mode, type Office } from "../shared";
 import { SERVICES_PREVIEW } from "./types";
 
