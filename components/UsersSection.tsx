@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback,  useMemo, useRef} from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus,
@@ -33,7 +33,6 @@ import {
 import { usePermissions, SECTION_KEYS, type SectionKey } from '@/context/AuthContext';
 
 const SECTION_LABELS: Record<SectionKey, string> = {
-
   'banners':            'Banners',
   'news':               'News',
   'transparency':       'Transparency',
@@ -61,7 +60,7 @@ interface User {
   last_login: string | null;
   created_at: string;
   updated_at: string;
-    office: string | null; // office slug
+  office: string | null; // office slug
 }
 
 interface UserFormData {
@@ -70,7 +69,7 @@ interface UserFormData {
   role: string;
   permissions: SectionKey[];
   is_active?: boolean;
-    office: string; // office slug, '' = not chosen yet
+  office: string; // office slug, '' = not chosen yet
 }
 
 interface GetUsersParams {
@@ -291,21 +290,24 @@ export default function UsersSection() {
   const [authPassword, setAuthPassword] = useState('');
   const [pendingAction, setPendingAction] = useState<{ label: string; run: () => Promise<void> } | null>(null);
 
+  const [offices, setOffices] = useState<OfficeOption[]>([]);
+  const [officesLoading, setOfficesLoading] = useState(true);
+  const [officeError, setOfficeError] = useState(false);
+
+  // Shown when the admin types or pastes a capital letter into the username.
+  const [usernameCapsWarning, setUsernameCapsWarning] = useState(false);
+
   const [formData, setFormData] = useState<UserFormData>({
     username: '',
     password: '',
     role: '',
     permissions: [],
-     office: '',
+    office: '',
     is_active: true,
   });
 
   const { data: usersData, loading: usersLoading, error: usersError, pagination: usersPagination, execute: executeGetUsers } = useGetUsers();
- 
- useEffect(() => {
-  
-}, [usersData])
- 
+
   const createUserApi = useCreateUser();
   const updateUserApi = useUpdateUser();
   const deleteUserApi = useDeleteUser();
@@ -320,39 +322,53 @@ export default function UsersSection() {
   }, [executeGetUsers, searchTerm, selectedStatus, currentPage]);
 
   useEffect(() => {
-
-
     if (canManageUsers) loadUsers();
   }, [canManageUsers, loadUsers]);
 
-const openCreateModal = () => {
-  setModalMode('create');
-  setFormData({ username: '', password: '', role: '', permissions: [], office: '', is_active: true });
-  setOfficeError(false);
-  setSelectedUser(null);
-  setIsModalOpen(true);
-};
+  useEffect(() => {
+    fetch('/api/offices')
+      .then((r) => r.json())
+      .then((res) =>
+        setOffices(
+          ((res.data ?? []) as OfficeOption[]).sort((a, b) => a.name.localeCompare(b.name))
+        )
+      )
+      .catch(() => setOffices([]))
+      .finally(() => setOfficesLoading(false));
+  }, []);
 
-const openEditModal = (user: User) => {
-  setModalMode('edit');
-  setFormData({
-    username: user.username,
-    role: user.role,
-    permissions: (user.permissions ?? []) as SectionKey[],
-    office: user.office ?? '',
-    is_active: user.is_active,
-  });
-  setOfficeError(false);
-  setSelectedUser(user);
-  setIsModalOpen(true);
-};
+  const openCreateModal = () => {
+    setModalMode('create');
+    setFormData({ username: '', password: '', role: '', permissions: [], office: '', is_active: true });
+    setOfficeError(false);
+    setUsernameCapsWarning(false);
+    setSelectedUser(null);
+    setIsModalOpen(true);
+  };
 
-const openPasswordModal = (user: User) => {
-  setModalMode('password');
-  setFormData({ username: user.username, password: '', role: user.role, permissions: [], office: user.office ?? '' });
-  setSelectedUser(user);
-  setIsModalOpen(true);
-};
+  const openEditModal = (user: User) => {
+    setModalMode('edit');
+    setFormData({
+      // Lowercased so older mixed-case accounts are corrected when saved.
+      username: user.username.toLowerCase(),
+      role: user.role,
+      permissions: (user.permissions ?? []) as SectionKey[],
+      office: user.office ?? '',
+      is_active: user.is_active,
+    });
+    setOfficeError(false);
+    setUsernameCapsWarning(false);
+    setSelectedUser(user);
+    setIsModalOpen(true);
+  };
+
+  const openPasswordModal = (user: User) => {
+    setModalMode('password');
+    setFormData({ username: user.username, password: '', role: user.role, permissions: [], office: user.office ?? '' });
+    setUsernameCapsWarning(false);
+    setSelectedUser(user);
+    setIsModalOpen(true);
+  };
 
   const closeModal = useCallback(() => {
     setIsModalOpen(false);
@@ -361,108 +377,102 @@ const openPasswordModal = (user: User) => {
     setAuthPassword('');
   }, []);
 
-  const [offices, setOffices] = useState<OfficeOption[]>([]);
-const [officesLoading, setOfficesLoading] = useState(true);
-const [officeError, setOfficeError] = useState(false);
+  // Converts any capitals to lowercase and flags that it happened.
+  const handleUsernameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setUsernameCapsWarning(/[A-Z]/.test(raw));
+    setFormData((prev) => ({ ...prev, username: raw.toLowerCase() }));
+  };
 
-useEffect(() => {
-  fetch('/api/offices')
-    .then((r) => r.json())
-    .then((res) =>
-      setOffices(
-        ((res.data ?? []) as OfficeOption[]).sort((a, b) => a.name.localeCompare(b.name))
-      )
-    )
-    .catch(() => setOffices([]))
-    .finally(() => setOfficesLoading(false));
-}, []);
+  const officeName = (slug: string | null) =>
+    slug ? offices.find((o) => o.slug === slug)?.name ?? slug : null;
 
-const officeName = (slug: string | null) =>
-  slug ? offices.find((o) => o.slug === slug)?.name ?? slug : null;
+  const handleSubmit = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
 
-const handleSubmit = useCallback(async (e: React.FormEvent) => {
-  e.preventDefault();
+    if (modalMode === 'password') {
+      setPendingAction({
+        label: `reset ${selectedUser?.username ?? "this user's"} password`,
+        run: async () => {
+          const success = await resetPasswordApi.execute(selectedUser!.user_id, formData.password!);
+          if (success) setIsModalOpen(false);
+        },
+      });
+      setAuthPassword('');
+      setIsAuthModalOpen(true);
+      return;
+    }
 
-  if (modalMode === 'password') {
+    if (!formData.office) {
+      setOfficeError(true);
+      return;
+    }
+    setOfficeError(false);
+
+    // Safety net: always send a trimmed, lowercase username.
+    const normalizedUsername = formData.username.trim().toLowerCase();
+
+    if (modalMode === 'create') {
+      setPendingAction({
+        label: 'create this user',
+        run: async () => {
+          const success = await createUserApi.execute({
+            username: normalizedUsername,
+            password: formData.password!,
+            role: formData.role,
+            permissions: formData.permissions,
+            office: formData.office,
+          });
+          if (success) { setIsModalOpen(false); loadUsers(); }
+        },
+      });
+    } else if (modalMode === 'edit') {
+      setPendingAction({
+        label: `update ${selectedUser?.username ?? 'this user'}`,
+        run: async () => {
+          const success = await updateUserApi.execute(selectedUser!.user_id, {
+            username: normalizedUsername,
+            role: formData.role,
+            permissions: formData.permissions,
+            office: formData.office,
+            is_active: formData.is_active,
+          });
+          if (success) { setIsModalOpen(false); loadUsers(); }
+        },
+      });
+    }
+    setAuthPassword('');
+    setIsAuthModalOpen(true);
+  }, [modalMode, formData, selectedUser, createUserApi, updateUserApi, resetPasswordApi, loadUsers]);
+
+  const handleDelete = useCallback((userId: number, username: string) => {
     setPendingAction({
-      label: `reset ${selectedUser?.username ?? "this user's"} password`,
+      label: `delete ${username}`,
       run: async () => {
-        const success = await resetPasswordApi.execute(selectedUser!.user_id, formData.password!);
-        if (success) setIsModalOpen(false);
+        const success = await deleteUserApi.execute(userId);
+        if (success) {
+          setIsModalOpen(false);
+          loadUsers();
+        }
       },
     });
     setAuthPassword('');
     setIsAuthModalOpen(true);
-    return;
-  }
+  }, [deleteUserApi, loadUsers]);
 
-  if (!formData.office) {
-  setOfficeError(true);
-  return;
-}
-setOfficeError(false);
+  const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingAction) return;
 
-  if (modalMode === 'create') {
-    setPendingAction({
-      label: 'create this user',
-      run: async () => {
-        const success = await createUserApi.execute({
-          username: formData.username,
-          password: formData.password!,
-          role: formData.role,
-          permissions: formData.permissions,
-          office: formData.office,
-        });
-        if (success) { setIsModalOpen(false); loadUsers(); }
-      },
-    });
-  } else if (modalMode === 'edit') {
-    setPendingAction({
-      label: `update ${selectedUser?.username ?? 'this user'}`,
-      run: async () => {
-        const success = await updateUserApi.execute(selectedUser!.user_id, {
-          username: formData.username,
-          role: formData.role,
-          permissions: formData.permissions,
-           office: formData.office,
-          is_active: formData.is_active,
-        });
-        if (success) { setIsModalOpen(false); loadUsers(); }
-      },
-    });
-  }
-  setAuthPassword('');
-  setIsAuthModalOpen(true);
-}, [modalMode, formData, selectedUser, createUserApi, updateUserApi, resetPasswordApi, loadUsers, verifyPasswordApi]);
+    const verified = await verifyPasswordApi.execute(authPassword);
+    if (!verified) return; // error surfaced in the auth modal
 
-const handleDelete = useCallback((userId: number, username: string) => {
-  setPendingAction({
-    label: `delete ${username}`,
-    run: async () => {
-      const success = await deleteUserApi.execute(userId);
-      if (success) {
-        setIsModalOpen(false);
-        loadUsers();
-      }
-    },
-  });
-  setAuthPassword('');
-  setIsAuthModalOpen(true);
-}, [deleteUserApi, loadUsers]);
-
-const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
-  e.preventDefault();
-  if (!pendingAction) return;
-
-  const verified = await verifyPasswordApi.execute(authPassword);
-  if (!verified) return; // error surfaced in the auth modal
-
-  const action = pendingAction;
-  setIsAuthModalOpen(false);
-  setAuthPassword('');
-  setPendingAction(null);
-  await action.run();
-}, [pendingAction, authPassword, verifyPasswordApi]);
+    const action = pendingAction;
+    setIsAuthModalOpen(false);
+    setAuthPassword('');
+    setPendingAction(null);
+    await action.run();
+  }, [pendingAction, authPassword, verifyPasswordApi]);
 
   const isAdminRole = formData.role === 'admin';
   const users: User[] = Array.isArray(usersData) ? usersData : [];
@@ -481,8 +491,12 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
 
   return (
     <div className="space-y-6">
-      <motion.div variants={fadeInUp}   initial="hidden"      // add this
-  animate="visible" className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg">
+      <motion.div
+        variants={fadeInUp}
+        initial="hidden"
+        animate="visible"
+        className="bg-white/80 backdrop-blur-lg border border-emerald-200/30 rounded-2xl p-6 shadow-lg"
+      >
 
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -565,19 +579,19 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-xs text-gray-600">
-  {user.office ? (
-    <span className="inline-flex items-center gap-1.5">
-      <Building2 size={12} className="shrink-0 text-gray-400" />
-      <span className="truncate max-w-[220px]" title={officeName(user.office) ?? undefined}>
-        {officeName(user.office)}
-      </span>
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-1 text-amber-600 font-medium">
-      <AlertTriangle size={12} /> Not assigned
-    </span>
-  )}
-</td>
+                        {user.office ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Building2 size={12} className="shrink-0 text-gray-400" />
+                            <span className="truncate max-w-[220px]" title={officeName(user.office) ?? undefined}>
+                              {officeName(user.office)}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-amber-600 font-medium">
+                            <AlertTriangle size={12} /> Not assigned
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-xs text-gray-600">
                         {user.role === 'admin' ? (
                           <span className="italic text-gray-400">All sections</span>
@@ -695,11 +709,25 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                     <input
                       type="text"
                       value={formData.username}
-                      onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                      onChange={handleUsernameChange}
                       disabled={modalMode === 'password'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      aria-describedby={usernameCapsWarning ? 'username-caps-hint' : undefined}
                       className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors disabled:bg-gray-50 disabled:text-gray-500"
                       required
                     />
+                    {usernameCapsWarning && (
+                      <p
+                        id="username-caps-hint"
+                        role="status"
+                        className="flex items-center gap-1.5 text-xs text-amber-600 mt-1.5"
+                      >
+                        <AlertTriangle size={12} className="shrink-0" />
+                        Capital letters are not allowed. Your input was changed to lowercase.
+                      </p>
+                    )}
                   </div>
 
                   {/* Password */}
@@ -747,31 +775,30 @@ const handleConfirmAuth = useCallback(async (e: React.FormEvent) => {
                       </select>
                     </div>
 
-<div>
-  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-    Office <span className="text-red-400">*</span>
-  </label>
-  <OfficeSelect
-    offices={offices}
-    value={formData.office}
-    loading={officesLoading}
-    invalid={officeError}
-    onChange={(slug) => { setFormData({ ...formData, office: slug }); setOfficeError(false); }}
-  />
-  {officeError && (
-    <p className="flex items-center gap-1.5 text-xs text-red-600 mt-1.5">
-      <AlertCircle size={12} className="shrink-0" />
-      Select the office this user belongs to.
-    </p>
-  )}
-  {modalMode === 'edit' && !selectedUser?.office && !officeError && (
-    <p className="flex items-center gap-1.5 text-xs text-amber-600 mt-1.5">
-      <AlertTriangle size={12} className="shrink-0" />
-      No office assigned yet. This user can&apos;t use Client Satisfaction until you set one.
-    </p>
-  )}
-</div>
-
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                        Office <span className="text-red-400">*</span>
+                      </label>
+                      <OfficeSelect
+                        offices={offices}
+                        value={formData.office}
+                        loading={officesLoading}
+                        invalid={officeError}
+                        onChange={(slug) => { setFormData({ ...formData, office: slug }); setOfficeError(false); }}
+                      />
+                      {officeError && (
+                        <p className="flex items-center gap-1.5 text-xs text-red-600 mt-1.5">
+                          <AlertCircle size={12} className="shrink-0" />
+                          Select the office this user belongs to.
+                        </p>
+                      )}
+                      {modalMode === 'edit' && !selectedUser?.office && !officeError && (
+                        <p className="flex items-center gap-1.5 text-xs text-amber-600 mt-1.5">
+                          <AlertTriangle size={12} className="shrink-0" />
+                          No office assigned yet. This user can&apos;t use Client Satisfaction until you set one.
+                        </p>
+                      )}
+                    </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1.5">

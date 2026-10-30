@@ -35,6 +35,62 @@ async function assertOfficeExists(slug: string) {
   if (!data) throwValidationError('Selected office does not exist')
 }
 
+// Returns the BetterAuth user id for a user_accounts row. If the link
+// (user_accounts.ba_user_id) is missing, it is recovered from ba_user by
+// username and saved back, so password changes/resets never silently skip
+// the ba_account update.
+async function resolveBaUserId(
+  userId: number,
+  username: string,
+  current: string | null | undefined,
+): Promise<string> {
+  if (current) return current
+
+  const { data: baUser, error } = await authenticatedSupabase
+    .from('ba_user')
+    .select('id')
+    .eq('username', username)
+    .maybeSingle()
+
+  if (error || !baUser) {
+    console.error('[BA LINK] No ba_user found for', username, error)
+    throw new AppError('Auth account not found for this user', 'INTERNAL_ERROR', 500)
+  }
+
+  const { error: linkError } = await authenticatedSupabase
+    .from('user_accounts')
+    .update({ ba_user_id: baUser.id })
+    .eq('user_id', userId)
+
+  if (linkError) {
+    console.error('[BA LINK] Failed to save ba_user_id for', username, linkError)
+    throw new AppError('Failed to link auth account', 'INTERNAL_ERROR', 500)
+  }
+
+  return baUser.id as string
+}
+
+// Writes a new password hash to the BetterAuth credential row.
+// Throws if nothing was updated, so a reset can never "succeed" without
+// actually changing the login password.
+async function syncBaPassword(baUserId: string, newHash: string) {
+  const { data, error } = await authenticatedSupabase
+    .from('ba_account')
+    .update({ password: newHash })
+    .eq('userId', baUserId)
+    .eq('providerId', 'credential')
+    .select('id')
+
+  if (error) {
+    console.error('[PASSWORD] Failed to sync to ba_account:', error)
+    throw new AppError('Failed to update login credentials', 'INTERNAL_ERROR', 500)
+  }
+  if (!data || data.length === 0) {
+    console.error('[PASSWORD] No credential row in ba_account for', baUserId)
+    throw new AppError('Login credentials not found for this user', 'INTERNAL_ERROR', 500)
+  }
+}
+
 export const userRoutes = new Elysia()
   .use(errorHandler)
   .use(authMiddleware)
@@ -82,7 +138,7 @@ export const userRoutes = new Elysia()
       // 1. Verify current password against user_accounts
       const { data: currentUser, error: fetchError } = await authenticatedSupabase
         .from('user_accounts')
-        .select('password_hash, ba_user_id')
+        .select('username, password_hash, ba_user_id')
         .eq('user_id', user.userId)
         .single()
 
@@ -93,7 +149,14 @@ export const userRoutes = new Elysia()
 
       const newHash = await hashPassword(newPassword)
 
-      // 2. Update user_accounts
+      // 2. Make sure we know which ba_account row to update (recovers a missing link)
+      const baUserId = await resolveBaUserId(
+        user.userId,
+        currentUser!.username,
+        currentUser!.ba_user_id,
+      )
+
+      // 3. Update user_accounts
       const { error: updateError } = await authenticatedSupabase
         .from('user_accounts')
         .update({ password_hash: newHash, updated_at: new Date().toISOString() })
@@ -101,19 +164,8 @@ export const userRoutes = new Elysia()
 
       if (updateError) throw new AppError('Failed to update password', 'INTERNAL_ERROR', 500)
 
-      // 3. Sync to ba_account so BetterAuth credential verification stays current
-      if (currentUser!.ba_user_id) {
-        const { error: baError } = await authenticatedSupabase
-          .from('ba_account')
-          .update({ password: newHash })
-          .eq('userId', currentUser!.ba_user_id)
-          .eq('providerId', 'credential')
-
-        if (baError) {
-          console.error('[PASSWORD] Failed to sync to ba_account:', baError)
-          // Non-fatal: user_accounts is the source of truth
-        }
-      }
+      // 4. Sync to ba_account so BetterAuth credential verification stays current
+      await syncBaPassword(baUserId, newHash)
 
       await auditHelpers.logPasswordChange(user.userId)
 
@@ -214,6 +266,8 @@ export const userRoutes = new Elysia()
   // ─── Create user ─────────────────────────────────────────────────────────────
   // Creates the row in user_accounts AND provisions a ba_user + ba_account
   // so the new user can log in via BetterAuth immediately.
+  // All-or-nothing: if any step fails, the rows created so far are removed,
+  // so a failed create never leaves a half-made account behind.
   .post(
     '/users',
     async ({ body, user }) => {
@@ -254,60 +308,90 @@ export const userRoutes = new Elysia()
         throw new AppError('Failed to create user', 'INTERNAL_ERROR', 500)
       }
 
-      // 2. Provision ba_user
-      // ba_user columns are camelCase: emailVerified, isActive, createdAt, updatedAt.
-      // createdAt/updatedAt have DB defaults + an update trigger, so they're omitted here.
       const baUserId = crypto.randomUUID()
-      const { error: baUserError } = await authenticatedSupabase
-        .from('ba_user')
-        .insert({
-          id: baUserId,
-          name: username,
-          email: `${username}@sanpablocity.gov.ph`,
-          emailVerified: true,
+
+      // Removes everything created so far (children first). Never throws.
+      const rollback = async () => {
+        try {
+          await authenticatedSupabase.from('ba_account').delete().eq('userId', baUserId)
+          await authenticatedSupabase.from('ba_user').delete().eq('id', baUserId)
+          await authenticatedSupabase.from('user_accounts').delete().eq('user_id', data.user_id)
+        } catch (rollbackErr) {
+          console.error('[CREATE USER] Rollback failed:', rollbackErr)
+        }
+      }
+
+      try {
+        // 2. Provision ba_user
+        // ba_user columns are camelCase: emailVerified, isActive, createdAt, updatedAt.
+        // createdAt/updatedAt have DB defaults + an update trigger, so they're omitted here.
+        const { error: baUserError } = await authenticatedSupabase
+          .from('ba_user')
+          .insert({
+            id: baUserId,
+            name: username,
+            email: `${username}@sanpablocity.gov.ph`,
+            emailVerified: true,
+            username,
+            role,
+            office,
+            permissions: finalPermissions,
+            isActive: true,
+          })
+
+        if (baUserError) {
+          console.error('[CREATE USER] Failed to create ba_user:', baUserError)
+          throw new AppError('Failed to provision auth account', 'INTERNAL_ERROR', 500)
+        }
+
+        // 3. Provision ba_account (credential provider)
+        // ba_account columns are camelCase: accountId, providerId, userId.
+        // createdAt/updatedAt have DB defaults + an update trigger, so they're omitted here.
+        const { error: baAccountError } = await authenticatedSupabase
+          .from('ba_account')
+          .insert({
+            id: crypto.randomUUID(),
+            accountId: baUserId,
+            providerId: 'credential',
+            userId: baUserId,
+            password: passwordHash,
+          })
+
+        if (baAccountError) {
+          console.error('[CREATE USER] Failed to create ba_account:', baAccountError)
+          throw new AppError('Failed to provision credential', 'INTERNAL_ERROR', 500)
+        }
+
+        // 4. Link ba_user_id back to user_accounts (error is now checked)
+        const { data: linked, error: linkError } = await authenticatedSupabase
+          .from('user_accounts')
+          .update({ ba_user_id: baUserId })
+          .eq('user_id', data.user_id)
+          .select('user_id')
+
+        if (linkError || !linked || linked.length === 0) {
+          console.error('[CREATE USER] Failed to link ba_user_id:', linkError)
+          throw new AppError('Failed to link auth account', 'INTERNAL_ERROR', 500)
+        }
+      } catch (err) {
+        await rollback()
+        throw err
+      }
+
+      // The account is complete at this point. An audit-log failure must not
+      // turn a successful create into a 500 (a retry would then say
+      // "Username already exists").
+      try {
+        await auditHelpers.logUserAction(user.userId, 'CREATE', 'user_account', data.user_id, {
+          created_by: user.userId,
           username,
           role,
           office,
           permissions: finalPermissions,
-          isActive: true,
         })
-
-      if (baUserError) {
-        console.error('[CREATE USER] Failed to create ba_user:', baUserError)
-        throw new AppError('Failed to provision auth account', 'INTERNAL_ERROR', 500)
+      } catch (auditErr) {
+        console.error('[CREATE USER] Audit log failed (user was created):', auditErr)
       }
-
-      // 3. Provision ba_account (credential provider)
-      // ba_account columns are camelCase: accountId, providerId, userId.
-      // createdAt/updatedAt have DB defaults + an update trigger, so they're omitted here.
-      const { error: baAccountError } = await authenticatedSupabase
-        .from('ba_account')
-        .insert({
-          id: crypto.randomUUID(),
-          accountId: baUserId,
-          providerId: 'credential',
-          userId: baUserId,
-          password: passwordHash,
-        })
-
-      if (baAccountError) {
-        console.error('[CREATE USER] Failed to create ba_account:', baAccountError)
-        throw new AppError('Failed to provision credential', 'INTERNAL_ERROR', 500)
-      }
-
-      // 4. Link ba_user_id back to user_accounts
-      await authenticatedSupabase
-        .from('user_accounts')
-        .update({ ba_user_id: baUserId })
-        .eq('user_id', data.user_id)
-
-      await auditHelpers.logUserAction(user.userId, 'CREATE', 'user_account', data.user_id, {
-        created_by: user.userId,
-        username,
-        role,
-        office,
-        permissions: finalPermissions,
-      })
 
       return successResponse(data, 'User created successfully')
     },
@@ -373,19 +457,29 @@ export const userRoutes = new Elysia()
 
       // Sync changes to ba_user so active sessions reflect updated role/permissions/office.
       // ba_user columns are camelCase; updatedAt is handled by a DB trigger.
-      if (currentUser!.ba_user_id) {
-        const baUpdate: Record<string, unknown> = {}
-        if (username !== undefined)     baUpdate.username    = username
-        if (role !== undefined)         baUpdate.role        = role
-        if (office !== undefined)       baUpdate.office      = office
-        if (updateData.permissions)     baUpdate.permissions = updateData.permissions
-        if (is_active !== undefined)    baUpdate.isActive    = is_active
+      // If the link is missing, recover it from ba_user by username first.
+      const baUserId = await resolveBaUserId(
+        userId,
+        currentUser!.username,
+        currentUser!.ba_user_id,
+      )
 
-        if (Object.keys(baUpdate).length > 0) {
-          await authenticatedSupabase
-            .from('ba_user')
-            .update(baUpdate)
-            .eq('id', currentUser!.ba_user_id)
+      const baUpdate: Record<string, unknown> = {}
+      if (username !== undefined)     baUpdate.username    = username
+      if (role !== undefined)         baUpdate.role        = role
+      if (office !== undefined)       baUpdate.office      = office
+      if (updateData.permissions)     baUpdate.permissions = updateData.permissions
+      if (is_active !== undefined)    baUpdate.isActive    = is_active
+
+      if (Object.keys(baUpdate).length > 0) {
+        const { error: baUpdateError } = await authenticatedSupabase
+          .from('ba_user')
+          .update(baUpdate)
+          .eq('id', baUserId)
+
+        if (baUpdateError) {
+          console.error('[UPDATE USER] Failed to sync ba_user:', baUpdateError)
+          throw new AppError('User saved, but syncing the login account failed', 'INTERNAL_ERROR', 500)
         }
       }
 
@@ -446,22 +540,43 @@ export const userRoutes = new Elysia()
 
       // Tear down BetterAuth rows first (sessions -> account -> user), then the
       // user_accounts row itself, so nothing is left dangling if a step fails.
-      if (existing!.ba_user_id) {
-        await authenticatedSupabase
+      // Falls back to the ba_user row matching the username if the link is missing.
+      let baUserId: string | null = existing!.ba_user_id ?? null
+      if (!baUserId) {
+        const { data: baUser } = await authenticatedSupabase
+          .from('ba_user')
+          .select('id')
+          .eq('username', existing!.username)
+          .maybeSingle()
+        baUserId = baUser?.id ?? null
+      }
+
+      if (baUserId) {
+        // BetterAuth's session table uses camelCase "userId" (same as ba_account).
+        const { error: sessionError } = await authenticatedSupabase
           .from('ba_session')
           .delete()
-          .eq('user_id', existing!.ba_user_id)
+          .eq('userId', baUserId)
 
-        await authenticatedSupabase
+        if (sessionError) {
+          console.error('[DELETE USER] Failed to delete ba_session:', sessionError)
+          throw new AppError('Failed to delete auth sessions', 'INTERNAL_ERROR', 500)
+        }
+
+        const { error: accountError } = await authenticatedSupabase
           .from('ba_account')
           .delete()
-          .eq('userId', existing!.ba_user_id)
-          .eq('providerId', 'credential')
+          .eq('userId', baUserId)
+
+        if (accountError) {
+          console.error('[DELETE USER] Failed to delete ba_account:', accountError)
+          throw new AppError('Failed to delete auth credentials', 'INTERNAL_ERROR', 500)
+        }
 
         const { error: baUserError } = await authenticatedSupabase
           .from('ba_user')
           .delete()
-          .eq('id', existing!.ba_user_id)
+          .eq('id', baUserId)
 
         if (baUserError) {
           console.error('[DELETE USER] Failed to delete ba_user:', baUserError)
@@ -498,6 +613,14 @@ export const userRoutes = new Elysia()
 
       const newHash = await hashPassword(body.newPassword)
 
+      // Find (and, if missing, repair) the link to the BetterAuth user BEFORE
+      // changing anything, so a reset can't half-apply.
+      const baUserId = await resolveBaUserId(
+        userId,
+        existing!.username,
+        existing!.ba_user_id,
+      )
+
       // Update user_accounts
       const { error } = await authenticatedSupabase
         .from('user_accounts')
@@ -506,14 +629,8 @@ export const userRoutes = new Elysia()
 
       if (error) throw new AppError('Failed to reset password', 'INTERNAL_ERROR', 500)
 
-      // Sync to ba_account
-      if (existing!.ba_user_id) {
-        await authenticatedSupabase
-          .from('ba_account')
-          .update({ password: newHash })
-          .eq('userId', existing!.ba_user_id)
-          .eq('providerId', 'credential')
-      }
+      // Sync to ba_account (throws if no credential row was updated)
+      await syncBaPassword(baUserId, newHash)
 
       await auditHelpers.logUserAction(user.userId, 'PASSWORD_RESET', 'user_account', userId, {
         reset_by: user.userId,
