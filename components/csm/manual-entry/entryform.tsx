@@ -7,6 +7,7 @@ import {
   CC2_NA_VALUE, CC3_NA_VALUE, SQD_CANONICAL, SQD_ICONS, blankForm, choiceBtnClass,
   extractArray, inputClass, orderSqdOptions, t,
 } from "./content";
+import { isValidContactNo, isValidEmail } from "@/lib/csm/csmContact";
 import type { ClientType, FieldError, FormState, PsgcOption, Sex } from "./types";
 
 const SQD_KEYS = ["sqd0","sqd1","sqd2","sqd3","sqd4","sqd5","sqd6","sqd7","sqd8"] as const;
@@ -77,6 +78,10 @@ export function EntryForm({
     if (!cc1NotAware && !form.cc3) return { field: "cc3", message: t.errCc3 };
     const missing = SQD_KEYS.find((k) => !form[k]);
     if (missing) return { field: missing, message: t.errSqd };
+    if (form.contactNo.trim() && !isValidContactNo(form.contactNo.trim()))
+      return { field: "contactNo", message: t.errContactNo };
+    if (form.email.trim() && !isValidEmail(form.email.trim()))
+      return { field: "email", message: t.errEmail };
     return null;
   }, [form, cc1NotAware]);
 
@@ -109,6 +114,9 @@ export function EntryForm({
           age: form.age ? Number(form.age) : undefined,
           region: form.region,
           service: form.service,
+          clientName: form.clientName.trim() || undefined,
+          contactNo: form.contactNo.trim() || undefined,
+          email: form.email.trim() || undefined,
           cc1: form.cc1, cc2: form.cc2, cc3: form.cc3,
           sqd0: form.sqd0, sqd1: form.sqd1, sqd2: form.sqd2, sqd3: form.sqd3, sqd4: form.sqd4,
           sqd5: form.sqd5, sqd6: form.sqd6, sqd7: form.sqd7, sqd8: form.sqd8,
@@ -153,6 +161,9 @@ export function EntryForm({
       ["CC2", t.cc2Options[(form.cc2 ?? 1) - 1]],
       ["CC3", t.cc3Options[(form.cc3 ?? 1) - 1]],
       ...SQD_KEYS.map((k, i): [string, string] => [`SQD${i}`, form[k] ?? "—"]),
+      ["Name of client", form.clientName.trim() || "—"],
+      ["Contact no.", form.contactNo.trim() || "—"],
+      ["Email", form.email.trim() || "—"],
       ["Comments", form.comments.trim() || "—"],
     ];
     return (
@@ -291,6 +302,33 @@ export function EntryForm({
       </Section>
 
       <Section title="4. Comments">
+        <div ref={registerField("clientName")}>
+          <label className="mb-1.5 block text-[13px] font-medium text-gray-700">
+            {t.clientNameLabel} <span className="font-normal text-gray-400">{t.optionalTag}</span>
+          </label>
+          <input type="text" maxLength={200} value={form.clientName} placeholder={t.clientNamePlaceholder}
+            onChange={(e) => setField("clientName", e.target.value)} className={inputClass} />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div ref={registerField("contactNo")}>
+            <label className="mb-1.5 block text-[13px] font-medium text-gray-700">
+              {t.contactNoLabel} <span className="font-normal text-gray-400">{t.optionalTag}</span>
+            </label>
+            <input type="tel" maxLength={50} value={form.contactNo} placeholder={t.contactNoPlaceholder}
+              onChange={(e) => setField("contactNo", e.target.value)} className={inputClass} />
+            <ErrText f="contactNo" />
+          </div>
+          <div ref={registerField("email")}>
+            <label className="mb-1.5 block text-[13px] font-medium text-gray-700">
+              {t.emailLabel} <span className="font-normal text-gray-400">{t.optionalTag}</span>
+            </label>
+            <input type="email" maxLength={254} value={form.email} placeholder={t.emailPlaceholder}
+              onChange={(e) => setField("email", e.target.value)} className={inputClass} />
+            <ErrText f="email" />
+          </div>
+        </div>
+
         <div>
           <label className="mb-1.5 block text-[13px] font-medium text-gray-700">{t.commentsLabel} <span className="font-normal text-gray-400">{t.optionalTag}</span></label>
           <textarea rows={4} value={form.comments} placeholder={t.commentsPlaceholder}

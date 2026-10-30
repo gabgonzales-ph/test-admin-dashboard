@@ -8,6 +8,7 @@ import { errorHandler, AppError } from "@/backend/middleware/error";
 
 import { resolveCsmScope, resolveOwnOffice } from "@/backend/utils/csm/csmScope";
 import { redactContactDetails } from "@/lib/csm/csmRedact";
+import { cleanOptional, isValidEmail, isValidContactNo } from "@/lib/csm/csmContact";
 
 
 const ALL_OFFICES_NAME = "City Government of San Pablo";
@@ -607,6 +608,19 @@ export const csmStatsRoute = new Elysia()
         return errorResponse("CSM_WRITTEN_BAD_SERVICE", "That service isn't listed for your office.");
       }
 
+      const clientName = cleanOptional(body.clientName);
+      const contactNo = cleanOptional(body.contactNo);
+      const email = cleanOptional(body.email);
+
+      if (contactNo && !isValidContactNo(contactNo)) {
+        set.status = 422;
+        return errorResponse("CSM_WRITTEN_BAD_CONTACT", "Enter a valid contact number.");
+      }
+      if (email && !isValidEmail(email)) {
+        set.status = 422;
+        return errorResponse("CSM_WRITTEN_BAD_EMAIL", "Enter a valid email address.");
+      }
+
       // CC1 = 4 (doesn't know the CC): CC2 and CC3 are N/A, as on the public form.
       const cc2 = body.cc1 === 4 ? 5 : body.cc2;
       const cc3 = body.cc1 === 4 ? 4 : body.cc3;
@@ -627,8 +641,9 @@ export const csmStatsRoute = new Elysia()
           sqd0: body.sqd0, sqd1: body.sqd1, sqd2: body.sqd2, sqd3: body.sqd3, sqd4: body.sqd4,
           sqd5: body.sqd5, sqd6: body.sqd6, sqd7: body.sqd7, sqd8: body.sqd8,
           comments: redactContactDetails(body.comments)?.trim().slice(0, 1000) || null,
-          email_address: null,
-       
+          client_name: clientName,
+          contact_no: contactNo,
+          email_address: email,
         })
         .select("id, control_no, transaction_date")
         .single();
@@ -653,8 +668,10 @@ export const csmStatsRoute = new Elysia()
         cc3: t.Integer({ minimum: 1, maximum: 4 }),
         sqd0: SQD_T, sqd1: SQD_T, sqd2: SQD_T, sqd3: SQD_T, sqd4: SQD_T,
         sqd5: SQD_T, sqd6: SQD_T, sqd7: SQD_T, sqd8: SQD_T,
+        clientName: t.Optional(t.String({ maxLength: 200 })),
+        contactNo: t.Optional(t.String({ maxLength: 50 })),
+        email: t.Optional(t.String({ maxLength: 254 })),
         comments: t.Optional(t.String({ maxLength: 1000 })),
-        
       }),
     },
   )

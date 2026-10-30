@@ -28,6 +28,10 @@ export interface FormState {
   sqd7: string | null;
   sqd8: string | null;
 
+  clientName: string;
+  contactNo: string;
+  email: string;
+
   comments: string;
 }
 
