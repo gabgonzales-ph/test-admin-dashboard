@@ -29,7 +29,7 @@ export function buildFabActions(args: {
   if (mode === "archive") return [qrAction];
 
   return [
-    { id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights },
+    // { id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights },
     ...(restricted
       ? []
       : [{
