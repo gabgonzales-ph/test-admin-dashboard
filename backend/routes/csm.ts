@@ -719,6 +719,7 @@ export const csmStatsRoute = new Elysia()
         .from("csm_response")
         .select(
           "id, control_no, created_at, transaction_date, client_type, sex, age, region, service, " +
+          "client_name, contact_no, email_address, " +
           "cc1, cc2, cc3, sqd0, sqd1, sqd2, sqd3, sqd4, sqd5, sqd6, sqd7, sqd8, comments",
         )
         .eq("office_id", office.id)

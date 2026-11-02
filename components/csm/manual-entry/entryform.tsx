@@ -7,7 +7,7 @@ import {
   CC2_NA_VALUE, CC3_NA_VALUE, SQD_CANONICAL, SQD_ICONS, blankForm, choiceBtnClass,
   extractArray, inputClass, orderSqdOptions, t,
 } from "./content";
-import { isValidContactNo, isValidEmail } from "@/lib/csm/csmContact";
+import { isValidContactNo, isValidEmail, sanitizeContactNo } from "@/lib/csm/csmContact";
 import type { ClientType, FieldError, FormState, PsgcOption, Sex } from "./types";
 
 const SQD_KEYS = ["sqd0","sqd1","sqd2","sqd3","sqd4","sqd5","sqd6","sqd7","sqd8"] as const;
@@ -315,8 +315,8 @@ export function EntryForm({
             <label className="mb-1.5 block text-[13px] font-medium text-gray-700">
               {t.contactNoLabel} <span className="font-normal text-gray-400">{t.optionalTag}</span>
             </label>
-            <input type="tel" maxLength={50} value={form.contactNo} placeholder={t.contactNoPlaceholder}
-              onChange={(e) => setField("contactNo", e.target.value)} className={inputClass} />
+            <input type="tel" inputMode="tel" maxLength={50} value={form.contactNo} placeholder={t.contactNoPlaceholder}
+              onChange={(e) => setField("contactNo", sanitizeContactNo(e.target.value))} className={inputClass} />
             <ErrText f="contactNo" />
           </div>
           <div ref={registerField("email")}>

@@ -14,7 +14,10 @@ type Row = {
   sex: string | null;
   age: number | null;
   region: string | null;
-  service: string | null;
+    service: string | null;
+  client_name: string | null;
+  contact_no: string | null;
+  email_address: string | null;
   cc1: number | null;
   cc2: number | null;
   cc3: number | null;
@@ -24,6 +27,11 @@ type Row = {
 type Cursor = { created_at: string; id: number };
 
 const pill = "inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset";
+const SQD_ROWS = [
+  ["sqd1", "Responsiveness"], ["sqd2", "Reliability"], ["sqd3", "Access and Facilities"],
+  ["sqd4", "Communication"], ["sqd5", "Costs"], ["sqd6", "Integrity"],
+  ["sqd7", "Assurance"], ["sqd8", "Outcome"],
+] as const;
 
 export function EntryLogs({
   dateFrom, dateTo, refreshKey,
@@ -118,22 +126,44 @@ const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo, limit
                 <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
               </button>
 
-              {expanded && (
-                <dl className="space-y-1.5 border-t border-slate-100 bg-slate-50/60 px-5 py-3 text-xs">
-                  <Item k="Sex / Age" v={`${r.sex ? titleCase(r.sex) : "—"} / ${r.age ?? "—"}`} />
-                  <Item k="Region" v={r.region ?? "—"} />
-                  <Item k="CC1" v={t.cc1Options[(r.cc1 ?? 0) - 1] ?? "—"} />
-                  <Item k="CC2" v={t.cc2Options[(r.cc2 ?? 0) - 1] ?? "—"} />
-                  <Item k="CC3" v={t.cc3Options[(r.cc3 ?? 0) - 1] ?? "—"} />
-                  {(["sqd1","sqd2","sqd3","sqd4","sqd5","sqd6","sqd7","sqd8"] as const).map((k) => (
-                    <div key={k} className="grid grid-cols-[4rem_1fr] gap-2">
-                      <dt className="uppercase text-slate-400">{k}</dt>
-                      <dd><span className={`${pill} ${sqdTone(r[k])}`}>{r[k] ?? "—"}</span></dd>
-                    </div>
-                  ))}
-                  <Item k="Comments" v={r.comments || "—"} />
-                </dl>
-              )}
+{expanded && (
+  <div className="space-y-4 border-t border-slate-100 bg-slate-50/60 px-5 py-4 text-xs">
+    <Group title="Respondent">
+      <Item k="Name" v={r.client_name} />
+      <Item k="Contact" v={r.contact_no} />
+      <Item k="Email" v={r.email_address} />
+      <Item k="Sex / Age" v={`${r.sex ? titleCase(r.sex) : "—"} / ${r.age ?? "—"}`} />
+      <Item k="Region" v={r.region} />
+    </Group>
+
+    <Group title="Citizen's Charter">
+      <Item k="CC1" v={t.cc1Options[(r.cc1 ?? 0) - 1]} />
+      <Item k="CC2" v={t.cc2Options[(r.cc2 ?? 0) - 1]} />
+      <Item k="CC3" v={t.cc3Options[(r.cc3 ?? 0) - 1]} />
+    </Group>
+
+    <Group title="Service quality">
+      <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white">
+        {SQD_ROWS.map(([k, label]) => (
+          <li key={k} className="flex items-center justify-between gap-3 px-3 py-1.5">
+            <span className="min-w-0 truncate text-slate-600">
+              <span className="mr-1.5 font-medium uppercase text-slate-400">{k}</span>{label}
+            </span>
+            <span className={`${pill} ${sqdTone(r[k])} shrink-0`}>{r[k] ?? "—"}</span>
+          </li>
+        ))}
+      </ul>
+    </Group>
+
+    {r.comments && (
+      <Group title="Comments">
+        <blockquote className="rounded-lg border-l-2 border-emerald-500 bg-white px-3 py-2 text-[12.5px] italic leading-relaxed text-slate-700 break-words">
+          {r.comments}
+        </blockquote>
+      </Group>
+    )}
+  </div>
+)}
             </li>
           );
         })}
@@ -157,11 +187,21 @@ const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo, limit
   );
 }
 
-function Item({ k, v }: { k: string; v: string }) {
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[4rem_1fr] gap-2">
+    <section>
+      <h4 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-slate-400">{title}</h4>
+      <dl className="space-y-1">{children}</dl>
+    </section>
+  );
+}
+
+function Item({ k, v }: { k: string; v?: string | null }) {
+  const empty = !v || v === "—";
+  return (
+    <div className="grid grid-cols-[4.5rem_1fr] gap-2">
       <dt className="text-slate-400">{k}</dt>
-      <dd className="break-words text-slate-700">{v}</dd>
+      <dd className={`break-words ${empty ? "text-slate-300" : "text-slate-700"}`}>{empty ? "—" : v}</dd>
     </div>
   );
 }

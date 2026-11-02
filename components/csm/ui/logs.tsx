@@ -171,11 +171,13 @@ function LogRow({
                 <div className="space-y-5 px-5 pb-4 pt-3 text-xs">
                   {/* Respondent */}
                   <DetailGroup title="Respondent">
-                    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
-                      <Detail label="Sex · Age" value={`${row.sex ? titleCase(row.sex) : "—"} · ${row.age ?? "—"}`} />
-                      <Detail label="Region" value={row.region ?? "—"} />
-                      <Detail label="Email" value={row.email_address ?? "—"} />
-                    </dl>
+ <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+  <Detail label="Name" value={row.client_name ?? "—"} />
+  <Detail label="Contact No." value={row.contact_no ?? "—"} />
+  <Detail label="Email" value={row.email_address ?? "—"} />
+  <Detail label="Sex · Age" value={`${row.sex ? titleCase(row.sex) : "—"} · ${row.age ?? "—"}`} />
+  <Detail label="Region" value={row.region ?? "—"} />
+</dl>
                   </DetailGroup>
 
                   {/* Ratings */}

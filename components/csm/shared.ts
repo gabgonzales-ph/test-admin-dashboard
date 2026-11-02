@@ -86,6 +86,8 @@ export type LogRowData = {
   office_name: string | null;
   service: string | null;
   client_type: string | null;
+  client_name: string | null;
+contact_no: string | null;
   sex: string | null;
   age: number | null;
   region: string | null;
