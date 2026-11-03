@@ -7,6 +7,7 @@ import {
   Users, Activity, Eye, Edit, Trash2, Plus, FolderTree, Upload,
   MessageCircle,
   Book,
+  PenLine,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -46,6 +47,7 @@ interface DashboardStats {
 
 interface DashboardOverviewProps {
   setActiveSection: (section: string) => void;
+  openCsmEntry: () => void;
 }
 
 const colorMap = {
@@ -56,7 +58,7 @@ const colorMap = {
   indigo: { bg: "bg-indigo-100", text: "text-indigo-600" },
 };
 
-export default function DashboardOverview({ setActiveSection }: DashboardOverviewProps) {
+export default function DashboardOverview({ setActiveSection, openCsmEntry }: DashboardOverviewProps) {
   const { user, hasPermission, isAdmin } = useAuth();
 
   const canManageNews        = hasPermission('news');
@@ -68,6 +70,7 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
   const canManagePublisher = hasPermission('publications');
   const canManageTransparencyPortal = hasPermission('transparency');
   const canManageForms       = hasPermission('downloadable-forms');
+  const canManageCsm         = hasPermission('csm');
 
   const [auditLogs,      setAuditLogs]      = useState<AuditLog[]>([]);
   const [currentPage,    setCurrentPage]    = useState(1);
@@ -444,6 +447,16 @@ export default function DashboardOverview({ setActiveSection }: DashboardOvervie
               >
                 <Book className="w-5 h-5" />
                 Manage Publications
+              </button>
+            )}
+
+            {canManageCsm && (
+              <button
+                onClick={openCsmEntry}
+                className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
+              >
+                <PenLine className="w-5 h-5" />
+                Encode CSM Response
               </button>
             )}
           </div>

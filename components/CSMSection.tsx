@@ -12,8 +12,8 @@ const TABS: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
   { id: "entry", label: "Manual Entry", icon: PenLine },
 ];
 
-export default function CSMSection() {
-  const [tab, setTab] = useState<Tab>("report");
+export default function CSMSection({ initialTab = "report" }: { initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const onKeyDown = (e: React.KeyboardEvent, i: number) => {

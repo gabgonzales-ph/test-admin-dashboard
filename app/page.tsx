@@ -25,6 +25,7 @@ export default function App() {
   const { user, isLoading, logout, isAuthenticated, hasPermission } = useAuth();
   const router = useRouter();
   const [activeSection, setActiveSection] = useState<string>("dashboard");
+  const [csmInitialTab, setCsmInitialTab] = useState<"report" | "entry">("report");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -64,6 +65,18 @@ export default function App() {
 
   const handleLogout = async () => await logout();
 
+  // Quick Actions: open the CSM section directly on a given tab.
+  const openCsm = (tab: "report" | "entry" = "report") => {
+    setCsmInitialTab(tab);
+    setActiveSection("csm");
+  };
+
+  // Sidebar navigation: opening CSM from the sidebar always starts on Dashboard.
+  const handleSidebarSelect = (section: string) => {
+    if (section === "csm") setCsmInitialTab("report");
+    setActiveSection(section);
+  };
+
   const fadeInUp = {
     hidden:  { opacity: 0, y: 20 },
     visible: { opacity: 1, y: 0 },
@@ -71,7 +84,7 @@ export default function App() {
 
   const renderContent = () => {
     switch (activeSection) {
-      case "dashboard":         return <DashboardOverview setActiveSection={setActiveSection} />;
+      case "dashboard":         return <DashboardOverview setActiveSection={setActiveSection} openCsmEntry={() => openCsm("entry")} />;
       case "transparency":      return <TransparencySection />;
       case "forms":             return <FormsSection />;
       case "news":              return <NewsSection />;
@@ -81,8 +94,8 @@ case "publications": return <PublicationsSection />;
       case "users":             return <UsersSection />;
 case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
       case "chatbot":           return <ChatbotSection />;
-      case "csm":               return <CSMSection />;
-      default:                  return <DashboardOverview setActiveSection={setActiveSection} />;
+      case "csm":               return <CSMSection initialTab={csmInitialTab} />;
+      default:                  return <DashboardOverview setActiveSection={setActiveSection} openCsmEntry={() => openCsm("entry")} />;
     }
   };
 
@@ -105,7 +118,7 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
       <div className="hidden lg:block">
         <Sidebar
           activeSection={activeSection}
-          setActiveSection={setActiveSection}
+          setActiveSection={handleSidebarSelect}
           sidebarOpen={true}
           setSidebarOpen={setSidebarOpen}
           onLogout={handleLogout}
@@ -124,7 +137,7 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
             <div className="lg:hidden">
               <Sidebar
                 activeSection={activeSection}
-                setActiveSection={setActiveSection}
+                setActiveSection={handleSidebarSelect}
                 sidebarOpen={sidebarOpen}
                 setSidebarOpen={setSidebarOpen}
                 onLogout={handleLogout}
