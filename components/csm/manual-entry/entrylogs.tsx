@@ -82,7 +82,7 @@ const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo, limit
     <section className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
       <header className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
         <FileText className="h-4 w-4 text-emerald-600" />
-        <h3 className="text-sm font-semibold text-slate-900">Written Response Logs</h3>
+        <h3 className="text-sm font-semibold text-slate-900">Encoding Response Logs</h3>
       </header>
 
       {error && (
@@ -93,7 +93,7 @@ const params = new URLSearchParams({ date_from: dateFrom, date_to: dateTo, limit
       )}
 
       {!error && rows.length === 0 && !loading && (
-        <p className="px-5 py-10 text-center text-sm text-slate-400">No written responses for this month yet.</p>
+        <p className="px-5 py-10 text-center text-sm text-slate-400">No encoded responses for this selection.</p>
       )}
 
       <ul className="max-h-[75vh] divide-y divide-slate-100 overflow-y-auto">

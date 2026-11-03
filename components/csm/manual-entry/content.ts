@@ -27,8 +27,21 @@ export function extractArray<T>(json: unknown): T[] {
 export const CC2_NA_VALUE = 5;
 export const CC3_NA_VALUE = 4;
 
-// English only: Manual Entry has no language toggle.
-export const t = {
+/* ------------------------------------------------------------------ */
+/* Display language. This only changes what the encoder SEES.          */
+/* Stored values are language-independent (see SQD_CANONICAL below,    */
+/* numeric CC codes, and the clientType / sex keys).                   */
+/* ------------------------------------------------------------------ */
+export type Lang = "en" | "tl";
+export const LANG_LABELS: Record<Lang, string> = { en: "English", tl: "Tagalog" };
+
+const en = {
+  languageLabel: "",
+  sectionRespondent: "1. Respondent information",
+  sectionCc: "2. Citizen's Charter",
+  sectionSqd: "3. Service quality",
+  sectionComments: "4. Comments",
+
   clientTypeLabel: "Client type",
   clientTypes: { citizen: "Citizen", business: "Business", government: "Government" } as Record<ClientType, string>,
   dateLabel: "Date of Response / Transaction",
@@ -65,10 +78,11 @@ export const t = {
     "The steps (including payment) I needed to do for my transaction were easy and simple.",
     "I easily found information about my transaction from the office or its website.",
     "I paid a reasonable amount of fees for my transaction. (If service was free, mark the 'N/A' column)",
-    "I feel the office was fair to everyone, or \u201Cwalang palakasan\u201D, during my transaction.",
+    "I feel the office was fair to everyone, or “walang palakasan”, during my transaction.",
     "I was treated courteously by the staff, and (if asked for help) the staff was helpful.",
     "I got what I needed from the government office, or (if denied) denial of request was sufficiently explained to me.",
   ],
+  // Index order matches SQD_CANONICAL.
   sqdOptions: ["Strongly Disagree", "Disagree", "Neither Agree nor Disagree", "Agree", "Strongly Agree", "Not Applicable"],
   clientNameLabel: "Name of Client",
   clientNamePlaceholder: "e.g. Juan Dela Cruz",
@@ -76,10 +90,38 @@ export const t = {
   contactNoPlaceholder: "e.g. 0917 123 4567",
   emailLabel: "Email Address",
   emailPlaceholder: "e.g. name@example.com",
-  errContactNo: "Enter a valid contact number (digits, spaces, + - ( ) only).",
-  errEmail: "Enter a valid email address.",
   commentsLabel: "Suggestions on how we can further improve our services",
   commentsPlaceholder: "Comments written on the paper form...",
+
+  savedLabel: "Saved",
+  controlNoLabel: "control no.",
+  savedReady: "The form is ready for the next paper form.",
+
+  reviewButton: "Review",
+  reviewTitle: "Review before submitting",
+  reviewWarning:
+    "Entries can't be edited or deleted after submission. Check every answer against the paper form.",
+  reviewBack: "Back to edit",
+  reviewSaving: "Saving...",
+  reviewConfirm: "Confirm and Submit",
+  reviewLabels: {
+    clientType: "Client type",
+    date: "Transaction date",
+    sex: "Sex",
+    age: "Age",
+    region: "Region",
+    service: "Service",
+    cc1: "CC1",
+    cc2: "CC2",
+    cc3: "CC3",
+    name: "Name of client",
+    contact: "Contact no.",
+    email: "Email",
+    comments: "Comments",
+  },
+
+  errContactNo: "Enter a valid contact number (digits, spaces, + - ( ) only).",
+  errEmail: "Enter a valid email address.",
   errClientType: "Please select a client type.",
   errDate: "Please enter the transaction date.",
   errFutureDate: "The transaction date cannot be in the future.",
@@ -90,10 +132,129 @@ export const t = {
   errCc2: "Please answer CC2.",
   errCc3: "Please answer CC3.",
   errSqd: "Please rate all service quality statements.",
+  errRegionsLoad: "Couldn't load regions. Please refresh the page.",
   errGeneric: "Something went wrong. Please try again.",
 };
 
-// Stored values are always these English phrases (matches the DB CHECK constraint).
+export type Content = typeof en;
+
+const tl: Content = {
+  languageLabel: "",
+  sectionRespondent: "1. Impormasyon ng Respondent",
+  sectionCc: "2. Citizen's Charter",
+  sectionSqd: "3. Kalidad ng Serbisyo",
+  sectionComments: "4. Mga Komento",
+
+  clientTypeLabel: "Uri ng Kliyente",
+  clientTypes: { citizen: "Mamamayan", business: "Negosyo", government: "Gobyerno (Empleyado o Ahensya)" },
+  dateLabel: "Petsa",
+  sexLabel: "Kasarian",
+  sexOptions: { male: "Lalaki", female: "Babae" },
+  optionalTag: "(opsyonal)",
+  ageLabel: "Edad",
+  agePlaceholder: "hal. 34",
+  regionLabel: "Rehiyon",
+  regionPlaceholder: "Pumili ng rehiyon",
+  regionLoading: "Nilo-load ang mga rehiyon...",
+  serviceLabel: "Uri ng transaksyon o serbisyo",
+  servicePlaceholder: "Pumili ng serbisyo",
+  serviceNoneMsg: "Walang nakalistang serbisyo para sa opisinang ito",
+  ccIntro:
+    "Pumili ng sagot na tumutugma sa karanasan ng kliyente sa Citizen's Charter (CC) ng napuntahang opisina, isang opisyal na dokumentong naglalaman ng mga serbisyo, kinakailangan, bayarin, at oras ng pagproseso ng opisina.",
+  cc1Title: "CC1. Alin sa mga sumusunod ang naglalarawan sa iyong kaalaman sa CC?",
+  cc1Options: [
+    "Alam ko ang CC at nakita ko ito sa napuntahang opisina.",
+    "Alam ko ang CC pero hindi ko ito nakita sa napuntahang opisina.",
+    "Nalaman ko ang CC nang makita ko ito sa napuntahang opisina.",
+    "Hindi ko alam kung ano ang CC at wala akong nakita sa napuntahang opisina. (Lagyan ng tsek ang ‘N/A’ sa CC2 at CC3 kapag ito ang iyong sagot.)",
+  ],
+  cc2Title:
+    "CC2. Kung alam ang CC (Nag-tsek sa opsyon 1–3 sa CC1), masasabi mo ba na ang CC ng napuntahang opisina ay:",
+  cc2Options: ["Madaling makita", "Medyo madaling makita", "Mahirap makita", "Hindi makita", "N/A"],
+  cc3Title:
+    "CC3. Kung alam ang CC (nag-tsek sa opsyon 1–3 sa CC1), gaano nakatulong ang CC sa transaksyon mo?",
+  cc3Options: ["Sobrang nakatulong", "Nakatulong naman", "Hindi nakatulong", "N/A"],
+  naNote: "Hindi naaangkop. Awtomatikong namarkahan.",
+  sqdIntro: "Panuto sa SQD: Lagyan ng tsek (✓) ang naaangkop na sagot sa bawat pahayag.",
+  sqdItems: [
+    "Nasiyahan ako sa serbisyo na aking natanggap sa napuntahan na tanggapan.",
+    "Makatwiran ang oras na aking ginugol para sa pagproseso ng aking transaksyon.",
+    "Ang opisina ay sumusunod sa mga kinakailangang dokumento at mga hakbang batay sa impormasyong ibinigay.",
+    "Ang mga hakbang sa pagproseso, kasama na ang pagbayad, ay madali at simple lamang.",
+    "Mabilis at madali akong nakahanap ng impormasyon tungkol sa aking transaksyon mula sa opisina o sa website nito.",
+    "Nagbayad ako ng makatwirang halaga para sa aking transaksyon. (Kung ang serbisyo ay ibinigay nang libre, maglagay ng tsek sa hanay ng N/A.)",
+    "Pakiramdam ko ay patas ang opisina sa lahat, o “walang palakasan,” sa aking transaksyon.",
+    "Magalang akong trinato ng mga tauhan, at (kung sakali ako ay humingi ng tulong) alam ko na sila ay handang tumulong sa akin.",
+    "Nakuha ko ang kinakailangan ko mula sa tanggapan ng gobyerno, kung tinanggihan man, ito ay sapat na ipinaliwanag sa akin.",
+  ],
+  // Same index order as SQD_CANONICAL.
+  sqdOptions: [
+    "Lubos na hindi sumasang-ayon",
+    "Hindi sumasang-ayon",
+    "Walang kinikilingan",
+    "Sumasang-ayon",
+    "Labis na sumasang-ayon",
+    "N/A (Not Applicable)",
+  ],
+  clientNameLabel: "Pangalan ng kliyente",
+  clientNamePlaceholder: "hal. Juan Dela Cruz",
+  contactNoLabel: "Numero ng telepono",
+  contactNoPlaceholder: "hal. 0917 123 4567",
+  emailLabel: "Email address",
+  emailPlaceholder: "hal. name@example.com",
+  commentsLabel: "Mga Suhestiyon kung paano pa mapapabuti ang aming mga serbisyo",
+  commentsPlaceholder: "Mga komentong isinulat sa papel na form...",
+
+  savedLabel: "Nai-save",
+  controlNoLabel: "control no.",
+  savedReady: "Handa na ang form para sa susunod na papel na form.",
+
+  reviewButton: "Suriin",
+  reviewTitle: "Suriin bago isumite",
+  reviewWarning:
+    "Hindi na maaaring i-edit o burahin ang mga entry pagkatapos isumite. Suriing mabuti ang bawat sagot laban sa papel na form.",
+  reviewBack: "Bumalik sa pag-edit",
+  reviewSaving: "Sine-save...",
+  reviewConfirm: "Kumpirmahin at Isumite",
+  reviewLabels: {
+    clientType: "Uri ng Kliyente",
+    date: "Petsa",
+    sex: "Kasarian",
+    age: "Edad",
+    region: "Rehiyon",
+    service: "Serbisyo",
+    cc1: "CC1",
+    cc2: "CC2",
+    cc3: "CC3",
+    name: "Pangalan ng kliyente",
+    contact: "Numero ng telepono",
+    email: "Email",
+    comments: "Mga Suhestiyon",
+  },
+
+  errContactNo: "Maglagay ng wastong numero ng telepono (mga numero, espasyo, at + - ( ) lamang).",
+  errEmail: "Maglagay ng wastong email address.",
+  errClientType: "Pumili ng uri ng kliyente.",
+  errDate: "Ilagay ang petsa ng transaksyon.",
+  errFutureDate: "Hindi maaaring nasa hinaharap ang petsa ng transaksyon.",
+  errRegion: "Pumili ng rehiyon.",
+  errService: "Pumili ng serbisyo.",
+  errAge: "Maglagay ng wastong edad.",
+  errCc1: "Sagutan ang CC1.",
+  errCc2: "Sagutan ang CC2.",
+  errCc3: "Sagutan ang CC3.",
+  errSqd: "Lagyan ng rating ang lahat ng pahayag sa kalidad ng serbisyo.",
+  errRegionsLoad: "Hindi ma-load ang mga rehiyon. Paki-refresh ang pahina.",
+  errGeneric: "Nagkaproblema. Pakisubukang muli.",
+};
+
+export const CONTENT: Record<Lang, Content> = { en, tl };
+
+// Kept for any file that still imports the English-only `t`.
+export const t = CONTENT.en;
+
+// Stored values are always these English phrases (matches the DB CHECK constraint),
+// whatever language is displayed.
 export const SQD_CANONICAL = [
   "Strongly Disagree",
   "Disagree",

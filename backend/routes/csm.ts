@@ -9,6 +9,7 @@ import { errorHandler, AppError } from "@/backend/middleware/error";
 import { resolveCsmScope, resolveOwnOffice } from "@/backend/utils/csm/csmScope";
 import { redactContactDetails } from "@/lib/csm/csmRedact";
 import { cleanOptional, isValidEmail, isValidContactNo } from "@/lib/csm/csmContact";
+import { auditHelpers } from "@/backend/middleware/audit";
 
 
 const ALL_OFFICES_NAME = "City Government of San Pablo";
@@ -596,7 +597,7 @@ export const csmStatsRoute = new Elysia()
   // ---------- Manual Entry (written responses) ----------
   .post(
     "/csm-response/written",
-    async ({ body, set, user }) => {
+    async ({ body, set, user, request }) => {
       const office = await resolveOwnOffice(user);
 
       if (body.transactionDate > todayPH()) {
@@ -653,6 +654,29 @@ export const csmStatsRoute = new Elysia()
         set.status = 500;
         return errorResponse("CSM_WRITTEN_FAILED", "Couldn't save the response. Please try again.");
       }
+
+      // Audit trail for Activity Logs. Respondent name, contact, email and comments are
+      // deliberately left out: the expanded log row shows this JSON on screen.
+      // logUserAction catches its own errors, so a logging failure cannot fail the entry.
+      await auditHelpers.logUserAction(
+        user?.userId ?? null,
+        "CREATE",
+        "csm_response",
+        data.id,
+        {
+          response_type: "written",
+          control_no: data.control_no,
+          office_id: office.id,
+          office_name: office.name,
+          service: body.service,
+          transaction_date: data.transaction_date,
+        },
+        {
+          ip_address: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim(),
+          user_agent: request.headers.get("user-agent") ?? undefined,
+        },
+      );
+
       return successResponse({ id: data.id, control_no: data.control_no });
     },
     {

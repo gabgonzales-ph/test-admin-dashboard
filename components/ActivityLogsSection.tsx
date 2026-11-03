@@ -139,7 +139,12 @@ export default function ActivityLogsSection({ userRole }: ActivityLogsSectionPro
     };
   };
 
+  const ENTITY_LABELS: Record<string, string> = {
+    csm_response: 'New CSM Response Encoded',
+  };
+
   const formatEntity = (entity: string) =>
+    ENTITY_LABELS[entity] ??
     entity.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
   const getAccessDescription = () => {
@@ -324,6 +329,8 @@ export default function ActivityLogsSection({ userRole }: ActivityLogsSectionPro
             {logs.map((log, index) => {
               const { date, time } = formatTimestamp(log.created_at);
               const isExpanded = expandedLog === log.log_id;
+              const controlNo =
+                typeof log.changes?.control_no === 'string' ? log.changes.control_no : null;
 
               return (
                 <motion.div
@@ -351,7 +358,9 @@ export default function ActivityLogsSection({ userRole }: ActivityLogsSectionPro
                               {formatEntity(log.entity_type ?? '')}
                             </span>
                             {log.entity_id && (
-                              <span className="text-sm text-gray-500">ID: #{log.entity_id}</span>
+                              <span className="text-sm text-gray-500">
+                                {controlNo ?? `ID: #${log.entity_id}`}
+                              </span>
                             )}
                           </div>
 
@@ -364,6 +373,12 @@ export default function ActivityLogsSection({ userRole }: ActivityLogsSectionPro
                                 {log.user.role}
                               </span>
                             </div>
+                          )}
+
+                          {log.entity_type === 'csm_response' && (
+                            <p className="mt-1 text-sm text-gray-600">
+                              {String(log.changes?.service ?? '')} · {String(log.changes?.office_name ?? '')}
+                            </p>
                           )}
                         </div>
 

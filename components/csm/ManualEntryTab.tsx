@@ -90,7 +90,7 @@ export default function ManualEntryTab() {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total Written Responses</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Total Encoded Responses</p>
                 {loading && !summary ? (
                   <div className="mt-2 h-9 w-20 animate-pulse rounded-md bg-slate-100" />
                 ) : (

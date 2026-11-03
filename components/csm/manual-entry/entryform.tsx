@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Send } from "lucide-react";
 import { RadioGroup } from "./RadioGroup";
 import {
-  CC2_NA_VALUE, CC3_NA_VALUE, SQD_CANONICAL, SQD_ICONS, blankForm, choiceBtnClass,
-  extractArray, inputClass, orderSqdOptions, t,
+  CC2_NA_VALUE, CC3_NA_VALUE, CONTENT, LANG_LABELS, SQD_CANONICAL, SQD_ICONS, blankForm,
+  choiceBtnClass, extractArray, inputClass, orderSqdOptions, type Lang,
 } from "./content";
+import { useEntryLang } from "./useEntryLang";
 import { isValidContactNo, isValidEmail, sanitizeContactNo } from "@/lib/csm/csmContact";
 import type { ClientType, FieldError, FormState, PsgcOption, Sex } from "./types";
 
@@ -24,17 +25,43 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+function LangToggle({
+  lang, onChange, label,
+}: { lang: Lang; onChange: (l: Lang) => void; label: string }) {
+  return (
+    <div className="flex items-center justify-end gap-2">
+      <span className="text-[12px] text-slate-500">{label}</span>
+      <div role="group" aria-label={label}
+        className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white text-[12.5px] font-medium">
+        {(["en", "tl"] as Lang[]).map((l) => (
+          <button key={l} type="button" aria-pressed={lang === l} onClick={() => onChange(l)}
+            className={`px-3 py-1.5 transition-colors ${
+              lang === l ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-slate-50"
+            }`}>
+            {LANG_LABELS[l]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function EntryForm({
   services, onSaved,
 }: {
   services: string[];
   onSaved: (controlNo: string | null) => void;
 }) {
+  // Display language only. Everything sent to the server stays language-independent
+  // (English SQD phrases, numeric CC codes, clientType / sex keys).
+  const [lang, setLang] = useEntryLang();
+  const t = CONTENT[lang];
+
   const [form, setForm] = useState<FormState>(blankForm);
   const [view, setView] = useState<"edit" | "review">("edit");
   const [regions, setRegions] = useState<PsgcOption[]>([]);
   const [loadingRegions, setLoadingRegions] = useState(true);
-  const [regionError, setRegionError] = useState("");
+  const [regionError, setRegionError] = useState(false);
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
@@ -50,7 +77,7 @@ export function EntryForm({
     fetch("/api/psgc/regions")
       .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d) => { if (!cancelled) setRegions(extractArray<PsgcOption>(d)); })
-      .catch(() => { if (!cancelled) setRegionError("Couldn't load regions. Please refresh the page."); })
+      .catch(() => { if (!cancelled) setRegionError(true); })
       .finally(() => { if (!cancelled) setLoadingRegions(false); });
     return () => { cancelled = true; };
   }, []);
@@ -83,7 +110,12 @@ export function EntryForm({
     if (form.email.trim() && !isValidEmail(form.email.trim()))
       return { field: "email", message: t.errEmail };
     return null;
-  }, [form, cc1NotAware]);
+  }, [form, cc1NotAware, t]);
+
+  // Re-translate a validation message that is already on screen when the language changes.
+  useEffect(() => {
+    setFieldError((p) => (p && error && p.field === error.field ? error : p));
+  }, [error]);
 
   const scrollTop = () => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -136,7 +168,7 @@ export function EntryForm({
       onSaved(controlNo);
       scrollTop();
       // Focus the first field for the next paper form.
-      requestAnimationFrame(() => topRef.current?.querySelector<HTMLElement>("button")?.focus());
+      requestAnimationFrame(() => fieldRefs.current.clientType?.querySelector<HTMLElement>("button")?.focus());
     } catch (e) {
       setServerError(e instanceof Error ? e.message : t.errGeneric);
     } finally {
@@ -150,28 +182,32 @@ export function EntryForm({
 
   /* ---------- Review ---------- */
   if (view === "review") {
+    const L = t.reviewLabels;
     const rows: [string, string][] = [
-      ["Client type", t.clientTypes[form.clientType as ClientType]],
-      ["Transaction date", form.transactionDate],
-      ["Sex", form.sex ? t.sexOptions[form.sex as Sex] : "—"],
-      ["Age", form.age || "—"],
-      ["Region", form.region],
-      ["Service", form.service],
-      ["CC1", t.cc1Options[(form.cc1 ?? 1) - 1]],
-      ["CC2", t.cc2Options[(form.cc2 ?? 1) - 1]],
-      ["CC3", t.cc3Options[(form.cc3 ?? 1) - 1]],
-      ...SQD_KEYS.map((k, i): [string, string] => [`SQD${i}`, form[k] ?? "—"]),
-      ["Name of client", form.clientName.trim() || "—"],
-      ["Contact no.", form.contactNo.trim() || "—"],
-      ["Email", form.email.trim() || "—"],
-      ["Comments", form.comments.trim() || "—"],
+      [L.clientType, t.clientTypes[form.clientType as ClientType]],
+      [L.date, form.transactionDate],
+      [L.sex, form.sex ? t.sexOptions[form.sex as Sex] : "—"],
+      [L.age, form.age || "—"],
+      [L.region, form.region],
+      [L.service, form.service],
+      [L.cc1, t.cc1Options[(form.cc1 ?? 1) - 1]],
+      [L.cc2, t.cc2Options[(form.cc2 ?? 1) - 1]],
+      [L.cc3, t.cc3Options[(form.cc3 ?? 1) - 1]],
+      // The stored value is the English phrase; show it in the selected language.
+      ...SQD_KEYS.map((k, i): [string, string] => {
+        const idx = form[k] ? SQD_CANONICAL.indexOf(form[k] as (typeof SQD_CANONICAL)[number]) : -1;
+        return [`SQD${i}`, idx >= 0 ? t.sqdOptions[idx] : "—"];
+      }),
+      [L.name, form.clientName.trim() || "—"],
+      [L.contact, form.contactNo.trim() || "—"],
+      [L.email, form.email.trim() || "—"],
+      [L.comments, form.comments.trim() || "—"],
     ];
     return (
       <div ref={topRef} className="space-y-4">
-        <Section title="Review before submitting">
-          <p className="text-[12.5px] text-amber-700">
-            Entries can&apos;t be edited or deleted after submission. Check every answer against the paper form.
-          </p>
+        <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />
+        <Section title={t.reviewTitle}>
+          <p className="text-[12.5px] text-amber-700">{t.reviewWarning}</p>
           <dl className="divide-y divide-slate-100 text-sm">
             {rows.map(([k, v]) => (
               <div key={k} className="grid grid-cols-3 gap-3 py-2">
@@ -188,13 +224,13 @@ export function EntryForm({
           <div className="flex items-center justify-between gap-3">
             <button type="button" onClick={() => setView("edit")} disabled={submitting}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2.5 text-[13.5px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">
-              <ArrowLeft className="h-3.5 w-3.5" /> Back to edit
+              <ArrowLeft className="h-3.5 w-3.5" /> {t.reviewBack}
             </button>
             <button type="button" onClick={submit} disabled={submitting}
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-[13.5px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
               {submitting
-                ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...</>
-                : <><Send className="h-3.5 w-3.5" /> Confirm and Submit</>}
+                ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t.reviewSaving}</>
+                : <><Send className="h-3.5 w-3.5" /> {t.reviewConfirm}</>}
             </button>
           </div>
         </Section>
@@ -205,16 +241,18 @@ export function EntryForm({
   /* ---------- Form ---------- */
   return (
     <div ref={topRef} className="space-y-4">
+      <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />
+
       {hasSaved && (
         <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Saved{saved ? <> — control no. <strong>{saved}</strong></> : null}. The form is ready for the next paper form.
+            {t.savedLabel}{saved ? <> — {t.controlNoLabel} <strong>{saved}</strong></> : null}. {t.savedReady}
           </span>
         </div>
       )}
 
-      <Section title="1. Respondent information">
+      <Section title={t.sectionRespondent}>
         <div ref={registerField("clientType")}>
           <p className="mb-1.5 text-[13px] font-medium text-gray-700">{t.clientTypeLabel} <span className="text-emerald-600">*</span></p>
           <div className="grid grid-cols-3 gap-2">
@@ -261,7 +299,7 @@ export function EntryForm({
               <option value="">{loadingRegions ? t.regionLoading : t.regionPlaceholder}</option>
               {regions.map((r) => <option key={r.code} value={r.name}>{r.name}</option>)}
             </select>
-            {regionError && <p className="mt-1 text-[12px] text-red-600">{regionError}</p>}
+            {regionError && <p className="mt-1 text-[12px] text-red-600">{t.errRegionsLoad}</p>}
             <ErrText f="region" />
           </div>
         </div>
@@ -276,7 +314,7 @@ export function EntryForm({
         </div>
       </Section>
 
-      <Section title="2. Citizen's Charter">
+      <Section title={t.sectionCc}>
         <p className="text-[12.5px] leading-relaxed text-gray-500">{t.ccIntro}</p>
         <RadioGroup title={t.cc1Title} required fieldRef={registerField("cc1")} errorText={err("cc1")}
           options={t.cc1Options.map((label, i) => ({ value: i + 1, label }))} value={form.cc1} onChange={(v) => setField("cc1", v)} />
@@ -288,7 +326,7 @@ export function EntryForm({
           options={t.cc3Options.map((label, i) => ({ value: i + 1, label }))} value={form.cc3} onChange={(v) => setField("cc3", v)} />
       </Section>
 
-      <Section title="3. Service quality">
+      <Section title={t.sectionSqd}>
         <p className="text-[12.5px] leading-relaxed text-gray-500">{t.sqdIntro}</p>
         {SQD_KEYS.map((key, idx) => (
           <RadioGroup key={key} title={`SQD${idx}. ${t.sqdItems[idx]}`} required compact
@@ -301,7 +339,7 @@ export function EntryForm({
         ))}
       </Section>
 
-      <Section title="4. Comments">
+      <Section title={t.sectionComments}>
         <div ref={registerField("clientName")}>
           <label className="mb-1.5 block text-[13px] font-medium text-gray-700">
             {t.clientNameLabel} <span className="font-normal text-gray-400">{t.optionalTag}</span>
@@ -340,7 +378,7 @@ export function EntryForm({
       <div className="flex justify-end">
         <button type="button" onClick={goReview}
           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-[13.5px] font-semibold text-white hover:bg-emerald-800">
-          Review
+          {t.reviewButton}
         </button>
       </div>
     </div>

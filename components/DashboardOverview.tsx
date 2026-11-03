@@ -247,7 +247,9 @@ export default function DashboardOverview({ setActiveSection, openCsmEntry }: Da
   };
 
   const formatEntityType = (entityType: string) =>
-    entityType?.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || '';
+    entityType === 'csm_response'
+      ? 'CSM Written Entry'
+      : entityType?.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || '';
 
   const statsCards = getStatsCards();
 
@@ -456,7 +458,7 @@ export default function DashboardOverview({ setActiveSection, openCsmEntry }: Da
                 className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <PenLine className="w-5 h-5" />
-                Encode CSM Response
+                Encode Written CSM Response
               </button>
             )}
           </div>
