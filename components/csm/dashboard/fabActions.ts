@@ -25,7 +25,7 @@ export function buildFabActions(args: {
     onSelect: onQr,
     disabled: exporting,
   };
-
+// 
   if (mode === "archive") return [qrAction];
 
   return [

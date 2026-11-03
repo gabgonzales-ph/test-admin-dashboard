@@ -117,7 +117,28 @@ export function EntryForm({
     setFieldError((p) => (p && error && p.field === error.field ? error : p));
   }, [error]);
 
-  const scrollTop = () => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Scroll the whole page to the very top: the window, plus any scrollable
+  // ancestor (the dashboard layout may scroll inside its own container).
+  const scrollTop = () => {
+    let el: HTMLElement | null = topRef.current?.parentElement ?? null;
+    while (el) {
+      if (el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+        el.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      el = el.parentElement;
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Switching between the form and the review screen swaps in a different
+  // element, so scrolling in the same tick targets the element that is about
+  // to be replaced. Flag the scroll here and run it after the new view renders.
+  const scrollAfterViewChange = useRef(false);
+  useEffect(() => {
+    if (!scrollAfterViewChange.current) return;
+    scrollAfterViewChange.current = false;
+    scrollTop();
+  }, [view]);
 
   const goReview = () => {
     if (error) {
@@ -127,8 +148,8 @@ export function EntryForm({
     }
     setFieldError(null);
     setServerError("");
+    scrollAfterViewChange.current = true;
     setView("review");
-    scrollTop();
   };
 
   const submit = async () => {
@@ -163,10 +184,10 @@ export function EntryForm({
       setSaved(controlNo);
       setHasSaved(true);
       setForm(blankForm());
+      scrollAfterViewChange.current = true;
       setView("edit");
       setFieldError(null);
       onSaved(controlNo);
-      scrollTop();
       // Focus the first field for the next paper form.
       requestAnimationFrame(() => fieldRefs.current.clientType?.querySelector<HTMLElement>("button")?.focus());
     } catch (e) {
