@@ -50,21 +50,14 @@ export const authMiddleware = new Elysia({ name: 'auth' })
 
     const baUser = session.user as typeof session.user & {
       username: string
-      role: string
-      permissions: string[]
-      isActive: boolean
-    }
-
-    // Block inactive users even if they have a valid session.
-    if (baUser.isActive === false) {
-      console.warn('[AUTH] user is inactive:', baUser.username)
-
-      return { user: null as AuthUser | null }
     }
 
     let account: {
       userId: number
       office: string | null
+      role: string
+      permissions: string[]
+      isActive: boolean
     }
 
     try {
@@ -79,11 +72,20 @@ export const authMiddleware = new Elysia({ name: 'auth' })
       return { user: null as AuthUser | null }
     }
 
+    // Block inactive users even if they have a valid session.
+    if (!account.isActive) {
+      console.warn('[AUTH] user is inactive:', baUser.username)
+
+      return { user: null as AuthUser | null }
+    }
+
+    // role and permissions come from user_accounts on every request, so
+    // changes in User Management apply immediately (no stale session cache).
     const user: AuthUser = {
       userId: account.userId,
       username: baUser.username,
-      role: baUser.role ?? 'uploader',
-      permissions: baUser.permissions ?? [],
+      role: account.role,
+      permissions: account.permissions,
       office: account.office,
     }
 
@@ -98,10 +100,13 @@ export const authMiddleware = new Elysia({ name: 'auth' })
 async function resolveAccount(username: string): Promise<{
   userId: number
   office: string | null
+  role: string
+  permissions: string[]
+  isActive: boolean
 }> {
   const { data, error } = await authenticatedSupabase
     .from('user_accounts')
-    .select('user_id, office')
+    .select('user_id, office, role, permissions, is_active')
     .eq('username', username)
     .single()
 
@@ -116,6 +121,9 @@ async function resolveAccount(username: string): Promise<{
   return {
     userId: data.user_id as number,
     office: (data.office ?? null) as string | null,
+    role: (data.role ?? 'staff') as string,
+    permissions: Array.isArray(data.permissions) ? (data.permissions as string[]) : [],
+    isActive: data.is_active !== false,
   }
 }
 
@@ -171,8 +179,6 @@ export const requirePermission = (section: SectionKey) =>
           401,
         )
       }
-
-      if (isAdmin(ctx.user)) return
 
       const permissions: string[] = ctx.user.permissions ?? []
 

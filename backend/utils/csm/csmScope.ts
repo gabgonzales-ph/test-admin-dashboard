@@ -12,8 +12,8 @@ export interface CsmScope {
 
 /**
  * Decides which office a CSM request may see.
- * - Requires a logged-in user with the `csm` permission (admins bypass).
- * - Full access (admin or the two special offices): honors the requested office_id.
+ * - Requires a logged-in user with the `csm` permission (no admin bypass).
+ * - Full access (admin role): honors the requested office_id.
  * - Everyone else: the requested office_id is ignored and replaced by their own office.
  */
 export async function resolveCsmScope(
@@ -23,7 +23,7 @@ export async function resolveCsmScope(
   if (!user) {
     throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
   }
-  if (user.role !== 'admin' && !(user.permissions ?? []).includes('csm')) {
+  if (!(user.permissions ?? []).includes('csm')) {
     throw new AppError('Access denied. Required permission: csm', 'AUTHORIZATION_ERROR', 403)
   }
 
@@ -59,10 +59,10 @@ export interface OwnOffice {
   services: string[]
 }
 
-/** The caller's own office, for Feedback Entry. Needs the csm permission (admins bypass). */
+/** The caller's own office, for Feedback Entry. Needs the csm permission (no admin bypass). */
 export async function resolveOwnOffice(user: AuthUser | null | undefined): Promise<OwnOffice> {
   if (!user) throw new AppError('Authentication required', 'AUTHENTICATION_ERROR', 401)
-  if (user.role !== 'admin' && !(user.permissions ?? []).includes('csm')) {
+  if (!(user.permissions ?? []).includes('csm')) {
     throw new AppError('Access denied. Required permission: csm', 'AUTHORIZATION_ERROR', 403)
   }
   if (!user.office) {

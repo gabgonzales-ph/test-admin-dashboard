@@ -49,7 +49,7 @@ export default function Sidebar({
   const { hasPermission } = useAuth();
 
   const navigationItems: NavigationItem[] = [
-    { id: 'dashboard',         name: 'Dashboard',          icon: Home,                 },
+    { id: 'dashboard',         name: 'Dashboard',          icon: Home,           permissionKey: 'dashboard'          },
     { id: 'banners',           name: 'Banners',             icon: LucideImage,   permissionKey: 'banners'            },
     { id: 'news',              name: 'News',                icon: Newspaper,     permissionKey: 'news'               },
     { id: 'transparency',      name: 'Transparency',   icon: FileText,      permissionKey: 'transparency'       },

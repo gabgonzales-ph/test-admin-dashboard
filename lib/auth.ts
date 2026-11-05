@@ -18,6 +18,12 @@ const db = new Kysely<any>({
 export const auth = betterAuth({
   database: kyselyAdapter(db, { type: 'postgres' }),
 
+
+  trustedOrigins:
+    process.env.NODE_ENV === 'production'
+      ? []
+      : ['http://localhost:3001', 'http://192.168.19.43:3001'],
+
 user: {
   modelName: 'ba_user',
   additionalFields: {

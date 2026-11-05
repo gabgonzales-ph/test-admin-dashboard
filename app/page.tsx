@@ -4,7 +4,7 @@
 
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAuth } from "@/context/AuthContext";
+import { useAuth, type SectionKey } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 
 import Sidebar from "@/components/Sidebar";
@@ -20,6 +20,21 @@ import ActivityLogsSection from "@/components/ActivityLogsSection";
 import ChatbotSection from "@/components/ChatbotSection";
 import FormsSection from "@/components/FormsSection";
 import CSMSection from "@/components/CSMSection";
+
+// Sidebar section id -> required permission, in sidebar order.
+const SECTION_PERMISSIONS: { id: string; key: SectionKey }[] = [
+  { id: "dashboard",     key: "dashboard" },
+  { id: "banners",       key: "banners" },
+  { id: "news",          key: "news" },
+  { id: "transparency",  key: "transparency" },
+  { id: "forms",         key: "downloadable-forms" },
+  { id: "publications",  key: "publications" },
+  { id: "chatbot",       key: "chatbot" },
+  { id: "csm",           key: "csm" },
+  { id: "categories",    key: "categories" },
+  { id: "activity-logs", key: "activity-logs" },
+  { id: "users",         key: "user-management" },
+];
 
 export default function App() {
   const { user, isLoading, logout, isAuthenticated, hasPermission } = useAuth();
@@ -43,25 +58,15 @@ export default function App() {
     }
   }, [isLoading, isAuthenticated, router]);
 
-  // If active section is no longer accessible, fall back to dashboard
+  // If the active section is not allowed (e.g. no Dashboard permission),
+  // move to the first section the user can open.
   useEffect(() => {
-    const sectionPermissionMap: Record<string, string> = {
-      'banners':            'banners',
-      'news':               'news',
-      'transparency':       'transparency',
-      'forms':              'downloadable-forms',
-      'publications':       'publications',
-      'chatbot':            'chatbot',
-      'csm':                'csm',
-      'categories':         'categories',
-      'activity-logs':      'activity-logs',
-      'users':              'user-management',
-    };
-    const requiredKey = sectionPermissionMap[activeSection];
-    if (requiredKey && !hasPermission(requiredKey as any)) {
-      setActiveSection('dashboard');
-    }
-  }, [activeSection, hasPermission]);
+    if (isLoading || !user) return;
+    const current = SECTION_PERMISSIONS.find((s) => s.id === activeSection);
+    if (current && hasPermission(current.key)) return;
+    const first = SECTION_PERMISSIONS.find((s) => hasPermission(s.key));
+    if (first) setActiveSection(first.id);
+  }, [activeSection, hasPermission, isLoading, user]);
 
   const handleLogout = async () => await logout();
 
@@ -83,6 +88,15 @@ export default function App() {
   };
 
   const renderContent = () => {
+    const required = SECTION_PERMISSIONS.find((s) => s.id === activeSection);
+    if (!required || !hasPermission(required.key)) {
+      return (
+        <div className="bg-white/80 border border-emerald-200/30 rounded-2xl p-10 text-center shadow-lg">
+          <h3 className="text-xl font-semibold text-gray-800 mb-2">No access</h3>
+          <p className="text-gray-600">Your account has no sections assigned. Contact an administrator.</p>
+        </div>
+      );
+    }
     switch (activeSection) {
       case "dashboard":         return <DashboardOverview setActiveSection={setActiveSection} openCsmEntry={() => openCsm("entry")} />;
       case "transparency":      return <TransparencySection />;

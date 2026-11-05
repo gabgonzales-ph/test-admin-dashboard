@@ -13,6 +13,7 @@ import { CitizensCharterCard } from "./dashboard/CitizensCharterTable";
 import { Sqd0Card, Sqd18Card } from "./dashboard/SqdTable";
 import { ServicesCard } from "./dashboard/ServicesTable";
 import { DashboardOverlays } from "./dashboard/Overlays";
+import { FormPreviewModal } from "./ui/FormPreviewModal";
 import { buildFabActions } from "./dashboard/fabActions";
 import {
   useArchiveYears, useCsmScope, useCsmStats, useLogs, useOffices, useRanking,
@@ -34,6 +35,7 @@ export default function DashboardTab() {
   const [view, setView] = useState<DashboardView>("dashboard");
   const [showInsights, setShowInsights] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [showForm, setShowForm] = useState(false);
   const fabRef = useRef<HTMLButtonElement>(null);
 
   /* ---------- Data ---------- */
@@ -123,6 +125,7 @@ export default function DashboardTab() {
     onToggleRanking: toggleRanking,
     onToggleLogs: toggleLogs,
     onQr: generateQr,
+    onDownloadForm: () => setShowForm(true),
   });
 
   /* ---------- Render ---------- */
@@ -227,6 +230,14 @@ export default function DashboardTab() {
         showQr={showQr}
         offices={offices}
         onCloseQr={() => setShowQr(false)}
+      />
+
+            <FormPreviewModal
+        open={showForm}
+        onClose={() => {
+          setShowForm(false);
+          fabRef.current?.focus(); // the menu item that opened it no longer exists, so return focus to the cog
+        }}
       />
     </div>
   );

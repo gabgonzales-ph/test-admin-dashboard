@@ -1,4 +1,5 @@
-import { LayoutDashboard, List, Podium, QrCode } from "lucide-react";
+// components/csm/dashboard/fabActions.ts
+import { FileDown, LayoutDashboard, List, Podium, QrCode } from "lucide-react";
 import { GeminiIcon, type FabAction } from "../ui/ActionsFab";
 import type { Mode } from "../shared";
 import type { DashboardView } from "./types";
@@ -15,8 +16,9 @@ export function buildFabActions(args: {
   onToggleRanking: () => void;
   onToggleLogs: () => void;
   onQr: () => void;
+   onDownloadForm: () => void;
 }): FabAction[] {
-  const { mode, restricted, view, loading, exporting, onInsights, onToggleRanking, onToggleLogs, onQr } = args;
+  const { mode, restricted, view, loading, exporting, onInsights, onToggleRanking, onToggleLogs, onQr, onDownloadForm } = args;
 
   const qrAction: FabAction = {
     id: "qr",
@@ -25,11 +27,19 @@ export function buildFabActions(args: {
     onSelect: onQr,
     disabled: exporting,
   };
+
+   const formAction: FabAction = {
+    id: "download-form",
+    label: "Download CSM Form",
+    icon: FileDown,
+    onSelect: onDownloadForm,
+  };
+
 // 
-  if (mode === "archive") return [qrAction];
+  if (mode === "archive") return [formAction, qrAction];
 
   return [
-    // { id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights },
+    { id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights },
     ...(restricted
       ? []
       : [{
@@ -47,6 +57,8 @@ export function buildFabActions(args: {
       onSelect: onToggleLogs,
       active: view === "logs",
     },
+    formAction,
     qrAction,
+    
   ];
 }

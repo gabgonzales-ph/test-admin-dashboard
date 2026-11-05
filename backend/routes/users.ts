@@ -6,7 +6,7 @@ import { Elysia, t } from 'elysia'
 import { authenticatedSupabase } from '@/backend/config/database'
 import {
   authMiddleware,
-  requireAdmin,
+  requirePermission,
   assertUser,
 } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
@@ -20,6 +20,10 @@ import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import { SECTION_KEYS } from '@/backend/schemas/users'
+
+// Keeps only known section keys and removes duplicates.
+const cleanPermissions = (p: string[] = []) =>
+  [...new Set(p)].filter((k) => (SECTION_KEYS as readonly string[]).includes(k))
 
 const SECTIONS_T = t.Array(t.String())
 const ROLE_T = t.Union([t.Literal('admin'), t.Literal('staff')])
@@ -179,8 +183,8 @@ export const userRoutes = new Elysia()
     },
   )
 
-  // ─── ADMIN middleware ────────────────────────────────────────────────────────
-  .use(requireAdmin())
+  // ─── Super admin only (holds the user-management permission) ─────────────────
+  .use(requirePermission('user-management'))
 
   // ─── Verify acting admin's password (action authorization) ──────────────────
   // Used to re-confirm identity before create/update/delete on user_accounts.
@@ -285,7 +289,7 @@ export const userRoutes = new Elysia()
       await assertOfficeExists(office)
 
       const passwordHash = await hashPassword(password)
-      const finalPermissions = role === 'admin' ? [...SECTION_KEYS] : [...(permissions ?? [])]
+      const finalPermissions = cleanPermissions(permissions)
 
       // 1. Insert into user_accounts
       const { data, error } = await authenticatedSupabase
@@ -424,6 +428,18 @@ export const userRoutes = new Elysia()
 
       if (fetchError || !currentUser) throwNotFoundError('User')
 
+      // Prevent locking yourself out (changing your own role, sections or status).
+      if (
+        userId === user.userId &&
+        (role !== undefined || permissions !== undefined || is_active !== undefined)
+      ) {
+        throw new AppError(
+          'You cannot change your own role, sections or status',
+          'AUTHORIZATION_ERROR',
+          403,
+        )
+      }
+
       if (username && username !== currentUser!.username) {
         const { data: existing } = await authenticatedSupabase
           .from('user_accounts')
@@ -440,10 +456,7 @@ export const userRoutes = new Elysia()
         await assertOfficeExists(office)
         updateData.office = office
       }
-      if (permissions !== undefined) {
-        const effectiveRole = role ?? currentUser!.role
-        updateData.permissions = effectiveRole === 'admin' ? [...SECTION_KEYS] : permissions
-      }
+      if (permissions !== undefined) updateData.permissions = cleanPermissions(permissions)
       if (is_active !== undefined)    updateData.is_active   = is_active
 
       const { data, error } = await authenticatedSupabase

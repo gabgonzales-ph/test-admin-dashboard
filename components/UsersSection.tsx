@@ -30,9 +30,10 @@ import {
   useResetUserPassword,
   useVerifyPassword,
 } from '@/hooks';
-import { usePermissions, SECTION_KEYS, type SectionKey } from '@/context/AuthContext';
+import { useAuth, usePermissions, SECTION_KEYS, type SectionKey } from '@/context/AuthContext';
 
 const SECTION_LABELS: Record<SectionKey, string> = {
+  'dashboard':          'Dashboard',
   'banners':            'Banners',
   'news':               'News',
   'transparency':       'Transparency',
@@ -275,6 +276,7 @@ function OfficeSelect({
 
 export default function UsersSection() {
   const { canManageUsers } = usePermissions();
+  const { user: me } = useAuth();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'active' | 'inactive'>('all');
@@ -593,11 +595,9 @@ export default function UsersSection() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-xs text-gray-600">
-                        {user.role === 'admin' ? (
-                          <span className="italic text-gray-400">All sections</span>
-                        ) : (user.permissions ?? []).length === 0 ? (
+                        {(user.permissions ?? []).length === 0 ? (
                           <span className="italic text-gray-400">None</span>
-                        ) : (user.permissions ?? []).length === SECTION_KEYS.length ? (
+                        ) : SECTION_KEYS.every((k) => (user.permissions ?? []).includes(k)) ? (
                           'All sections'
                         ) : (
                           <span
@@ -627,9 +627,11 @@ export default function UsersSection() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
-                          <button onClick={() => openEditModal(user)} className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit User">
-                            <Edit size={15} />
-                          </button>
+                          {user.username !== me?.username && (
+                            <button onClick={() => openEditModal(user)} className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Edit User">
+                              <Edit size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </motion.tr>
@@ -759,13 +761,7 @@ export default function UsersSection() {
                       </label>
                       <select
                         value={formData.role}
-                        onChange={(e) => {
-                          const newRole = e.target.value;
-                          const newPermissions = newRole === 'admin'
-                            ? [...SECTION_KEYS]
-                            : formData.permissions;
-                          setFormData({ ...formData, role: newRole, permissions: newPermissions });
-                        }}
+                        onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                         className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-gray-800 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
                         required
                       >
@@ -803,18 +799,12 @@ export default function UsersSection() {
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
                         <label className="text-sm font-medium text-gray-700">Section Access</label>
-                        {isAdminRole && (
-                          <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                            Admin — full access
-                          </span>
-                        )}
                       </div>
                       <PermissionsDropdown
                         selected={formData.permissions}
                         onChange={(keys) => setFormData({ ...formData, permissions: keys })}
-                        disabled={isAdminRole}
                       />
-                      {!isAdminRole && formData.permissions.length === 0 && (
+                      {formData.permissions.length === 0 && (
                         <p className="flex items-center gap-1.5 text-xs text-amber-600 mt-1.5">
                           <AlertTriangle size={12} className="shrink-0" />
                           No sections selected — this user won&apos;t be able to access anything.

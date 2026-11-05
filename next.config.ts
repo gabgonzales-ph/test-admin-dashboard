@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
 
+  allowedDevOrigins: ['192.168.19.43'],
+
+
   typescript: { ignoreBuildErrors: false },
 }
 

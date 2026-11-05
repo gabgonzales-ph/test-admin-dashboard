@@ -22,6 +22,7 @@ export const USER_ROLES = ['admin', 'staff'] as const
 export type UserRole = typeof USER_ROLES[number]
 
 export const SECTION_KEYS = [
+  'dashboard',
   'banners',
   'news',
   'transparency',
@@ -161,10 +162,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasPermission = useCallback(
     (section: SectionKey): boolean => {
       if (!user) return false
-      if (isAdmin()) return true
       return user.permissions.includes(section)
     },
-    [user, isAdmin],
+    [user],
   )
 
   // ── Idle timeout ───────────────────────────────────────────────────────────
@@ -224,7 +224,7 @@ export function usePermissions() {
   const { user, hasPermission, isAdmin } = useAuth()
   return {
     isAdmin: isAdmin(),
-    canManageUsers: isAdmin(),
+    canManageUsers: hasPermission('user-management'),
     hasPermission,
     role: user?.role,
     permissions: user?.permissions ?? [],

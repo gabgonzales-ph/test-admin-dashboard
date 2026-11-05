@@ -16,6 +16,11 @@ const ALL_OFFICES_NAME = "City Government of San Pablo";
 const XLSX_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+  const FORM_TEMPLATES = {
+  tl: { path: "forms/csm/csm-tl-v2.pdf"},
+  en: { path: "forms/csm/csm-en-v2.pdf"},
+} as const;
+
 const csvEscape = (value: unknown) => {
   const text = value == null ? "" : String(value);
   return `"${text.replace(/"/g, '""')}"`;
@@ -457,6 +462,39 @@ export const csmStatsRoute = new Elysia()
     },
   )
 
+    // ---------- Blank CSM form (Download CSM Form action) ----------
+  // Paths come from this fixed map, never from the client.
+  .get(
+    "/csm-response/form-template",
+    async ({ query, set, user }) => {
+      await resolveCsmScope(user); // same csm permission / office gate as the other CSM routes
+
+      const file = FORM_TEMPLATES[query.lang];
+      const filename = file.path.split("/").pop()!;
+      const { data, error } = await authenticatedSupabase.storage
+        .from("documents")
+        .download(file.path);
+
+      if (error || !data) {
+        console.error("[CSM FORM] template download failed:", file.path, error);
+        set.status = 500;
+        return errorResponse("CSM_FORM_TEMPLATE_UNAVAILABLE", "The form template could not be loaded.");
+      }
+
+      return new Response(new Uint8Array(await data.arrayBuffer()), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="${filename}"`,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    },
+    {
+      query: t.Object({ lang: t.Union([t.Literal("tl"), t.Literal("en")]) }),
+    },
+  )
+
   // ---------- Ranking: full-access users only ----------
   .get(
     "/csm-response/ranking",
@@ -786,3 +824,5 @@ query: t.Object({
 }),
     },
   );
+
+  
