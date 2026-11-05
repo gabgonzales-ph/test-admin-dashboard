@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { ClipboardCheck, Eye, EyeOff } from "lucide-react";
+import { ClipboardCheck, Eye, EyeOff, Search, X } from "lucide-react";
 import { Card, SkeletonRows, EmptyRow } from "../ui/tables";
 import { distributePct, fmtPct, ratingTone, type CSMStats, type Mode, type Office } from "../shared";
 import { SERVICES_PREVIEW } from "./types";
 
 const BTN =
   "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30";
+
+// Accent- and case-insensitive: "pablena" matches "Pableña". Used for search only.
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
 
 // "Show 15 more" reveals one more page, "Show all" reveals the rest, "Show fewer" collapses back.
 function ShowMoreFooter({
@@ -53,28 +56,67 @@ export function ServicesCard({
   const [showUnavailed, setShowUnavailed] = useState(false);
   const [servicesLimit, setServicesLimit] = useState(SERVICES_PREVIEW);
   const [unavailedLimit, setUnavailedLimit] = useState(SERVICES_PREVIEW);
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const q = fold(deferredQuery);
   const unavailedRef = useRef<HTMLDivElement>(null);
+  // True only when the search opened the panel, so clearing the search can close it again.
+  const autoOpenedRef = useRef(false);
 
-  // Any new result set (office, dates, archive mode or year changed) collapses both lists.
+  // Any new result set (office, dates, archive mode or year changed) collapses both lists and clears the search.
   useEffect(() => {
     setServicesLimit(SERVICES_PREVIEW);
     setUnavailedLimit(SERVICES_PREVIEW);
+    setQuery("");
   }, [stats]);
+
+  // Typing also collapses both lists back to the first page.
+  useEffect(() => {
+    setServicesLimit(SERVICES_PREVIEW);
+    setUnavailedLimit(SERVICES_PREVIEW);
+  }, [q]);
 
   // Pan to the top of the unavailed-services list when it is revealed.
   useEffect(() => {
-    if (!showUnavailed) return;
+    if (!showUnavailed || autoOpenedRef.current) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     unavailedRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
   }, [showUnavailed]);
 
   const services = stats?.services ?? [];
   const svcTotal = services.reduce((s, r) => s + Number(r.total_responses ?? 0), 0);
-  // Percentages come from the full list, so a visible row keeps its true share.
+  // Percentages come from the full list, so a visible row keeps its true share even when filtered.
   const svcPcts = distributePct(services.map((r) => Number(r.total_responses ?? 0)));
-  const visibleServices = services.slice(0, servicesLimit);
+  const filteredServices = services
+    .map((r, i) => ({ r, pct: svcPcts[i] }))
+    .filter(({ r }) => !q || fold(r.service).includes(q));
+  const visibleServices = filteredServices.slice(0, servicesLimit);
 
-  const unavailed = useMemo(() => {
+  // Service text -> office name(s), for the hover tooltip on availed rows.
+  const officesByService = useMemo(() => {
+    const m = new Map<string, Set<string>>();
+    const scope = officeId ? offices.filter((o) => o.id === officeId) : offices;
+    for (const o of scope) {
+      for (const s of o.services ?? []) {
+        if (!s) continue;
+        const k = s.trim().toLowerCase();
+        let set = m.get(k);
+        if (!set) {
+          set = new Set();
+          m.set(k, set);
+        }
+        set.add(o.name);
+      }
+    }
+    return m;
+  }, [offices, officeId]);
+
+  const officeTitle = (service: string) => {
+    const set = officesByService.get(service.trim().toLowerCase());
+    return set ? [...set].join(" · ") : undefined;
+  };
+
+  const unavailedAll = useMemo(() => {
     if (mode === "archive" || loading || !stats) return [];
     const norm = (s: string) => s.trim().toLowerCase();
     const availed = new Set((stats.services ?? []).map((r) => norm(r.service)));
@@ -89,30 +131,86 @@ export function ServicesCard({
       .sort((a, b) => a.office.localeCompare(b.office) || a.service.localeCompare(b.service));
   }, [mode, loading, stats, offices, officeId]);
 
+  const unavailed = useMemo(
+    () => (q ? unavailedAll.filter((u) => fold(u.service).includes(q)) : unavailedAll),
+    [unavailedAll, q],
+  );
   const visibleUnavailed = unavailed.slice(0, unavailedLimit);
+
+  // Searching opens the unavailed panel when it has matches; clearing the search closes it
+  // again, but only if the search was what opened it.
+  useEffect(() => {
+    if (mode !== "current" || loading) return;
+    if (q && unavailed.length > 0) {
+      if (!showUnavailed) {
+        autoOpenedRef.current = true;
+        setShowUnavailed(true);
+      }
+    } else if (!q && autoOpenedRef.current) {
+      autoOpenedRef.current = false;
+      setShowUnavailed(false);
+    }
+    // showUnavailed is intentionally omitted: a manual close must not reopen the panel
+    // until the search results change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, unavailed.length, mode, loading]);
 
   return (
     <Card
       title="Services Availed"
       icon={ClipboardCheck}
       action={
-        mode === "current" && (
-          <button
-            type="button"
-            onClick={() => setShowUnavailed((v) => !v)}
-            disabled={loading}
-            aria-expanded={showUnavailed}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-          >
-            {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
-            {!loading && (
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
-                {unavailed.length}
-              </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && query) {
+                  e.stopPropagation();
+                  setQuery("");
+                }
+              }}
+              placeholder="Search by service name"
+              aria-label="Search by service name"
+              disabled={loading}
+              className="w-58 rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:opacity-50 sm:w-86"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             )}
-          </button>
-        )
+          </div>
+
+          {mode === "current" && (
+            <button
+              type="button"
+              onClick={() => {
+                autoOpenedRef.current = false;
+                setShowUnavailed((v) => !v);
+              }}
+              disabled={loading}
+              aria-expanded={showUnavailed}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+            >
+              {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
+              {!loading && (
+                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
+                  {unavailed.length}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
       }
     >
       <div className="-mx-6 overflow-x-auto px-6">
@@ -133,12 +231,14 @@ export function ServicesCard({
               <SkeletonRows cols={4} rows={4} />
             ) : services.length === 0 ? (
               <EmptyRow cols={4} label="No service data yet" />
+            ) : filteredServices.length === 0 ? (
+              <EmptyRow cols={4} label={`No availed services match "${deferredQuery.trim()}"`} />
             ) : (
-              visibleServices.map((r, i) => (
-                <tr key={r.service} className="hover:bg-slate-50">
+              visibleServices.map(({ r, pct }) => (
+                <tr key={r.service} title={officeTitle(r.service)} className="hover:bg-slate-50">
                   <td className="border-b border-slate-100 py-2.5 pr-4 text-slate-900">{r.service}</td>
                   <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-600">{r.total_responses}</td>
-                  <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{svcPcts[i]}</td>
+                  <td className="border-b border-slate-100 px-2 py-2.5 text-right tabular-nums text-slate-500">{pct}</td>
                   <td className="border-b border-slate-100 py-2.5 pl-2 text-right">
                     <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
                       {fmtPct(r.overall_rating ?? 0)}
@@ -167,11 +267,15 @@ export function ServicesCard({
         </table>
       </div>
 
-      {!loading && services.length > SERVICES_PREVIEW && (
+      {!loading && filteredServices.length > SERVICES_PREVIEW && (
         <ShowMoreFooter
-          text={`Showing ${visibleServices.length} of ${services.length} availed services. Total covers all ${services.length}.`}
+          text={
+            q
+              ? `Showing ${visibleServices.length} of ${filteredServices.length} matching services (${services.length} availed). Total covers all ${services.length}.`
+              : `Showing ${visibleServices.length} of ${services.length} availed services. Total covers all ${services.length}.`
+          }
           limit={servicesLimit}
-          total={services.length}
+          total={filteredServices.length}
           onLimit={setServicesLimit}
         />
       )}
@@ -187,12 +291,20 @@ export function ServicesCard({
             Unavailed services ({unavailed.length})
           </p>
           {unavailed.length === 0 ? (
-            <p className="text-sm text-slate-400">Every listed service has at least one response.</p>
+            <p className="text-sm text-slate-400">
+              {q
+                ? `No unavailed services match "${deferredQuery.trim()}".`
+                : "Every listed service has at least one response."}
+            </p>
           ) : (
             <>
               <ul className="divide-y divide-slate-200/70">
                 {visibleUnavailed.map((u, i) => (
-                  <li key={`${u.office}-${u.service}-${i}`} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+                  <li
+                    key={`${u.office}-${u.service}-${i}`}
+                    title={u.office}
+                    className="flex items-baseline justify-between gap-4 py-2 text-sm"
+                  >
                     <span className="text-slate-700">{u.service}</span>
                     {!officeId && <span className="shrink-0 text-xs text-slate-400">{u.office}</span>}
                   </li>
@@ -200,7 +312,7 @@ export function ServicesCard({
               </ul>
               {unavailed.length > SERVICES_PREVIEW && (
                 <ShowMoreFooter
-                  text={`Showing ${visibleUnavailed.length} of ${unavailed.length} unavailed services.`}
+                  text={`Showing ${visibleUnavailed.length} of ${unavailed.length} ${q ? "matching " : ""}unavailed services.`}
                   limit={unavailedLimit}
                   total={unavailed.length}
                   onLimit={setUnavailedLimit}
