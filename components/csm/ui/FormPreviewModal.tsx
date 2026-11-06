@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Download, FileText, Loader2, X } from "lucide-react";
+import { Download, FileText, Loader2, Lock, X } from "lucide-react";
+import type { Office } from "../shared";
 
 type Lang = "tl" | "en";
 
@@ -29,10 +30,26 @@ type Entry =
   | { status: "ready"; url: string; filename: string }
   | { status: "error"; message: string };
 
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// One cached PDF per (language, office) pair.
+const keyOf = (lang: Lang, office: string) => `${lang}|${office}`;
 
-export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+const FOCUSABLE =
+  'button:not([disabled]), select:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function FormPreviewModal({
+  open,
+  onClose,
+  officeId,
+  offices,
+  restricted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** The dashboard's current office filter. For restricted users this is their own (locked) office. */
+  officeId: string;
+  offices: Office[];
+  restricted: boolean;
+}) {
   const titleId = useId();
   const reduceMotion = useReducedMotion();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -41,62 +58,78 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
   const generation = useRef(0);
 
   const [lang, setLang] = useState<Lang>("tl");
-  const [entries, setEntries] = useState<Partial<Record<Lang, Entry>>>({});
+  // Full-access users may pick another office; null means "use the dashboard's current office".
+  const [picked, setPicked] = useState<string | null>(null);
+  const office = restricted ? officeId : picked ?? officeId;
+
+  const entriesRef = useRef<Record<string, Entry>>({});
+  const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const load = useCallback(async (target: Lang) => {
-    const gen = generation.current;
-    setEntries((prev) => {
-      const cur = prev[target];
-      if (cur && cur.status !== "error") return prev;
-      return { ...prev, [target]: { status: "loading" } };
-    });
-
-    try {
-      const res = await fetch(`${ENDPOINT}?lang=${target}`, { cache: "no-store" });
-      if (!res.ok) {
-        let message = "The form could not be loaded.";
-        try {
-          const body = await res.json();
-          message = body?.error?.message ?? body?.message ?? message;
-        } catch {
-          /* not JSON */
-        }
-        throw new Error(message);
-      }
-      const type = res.headers.get("content-type") ?? "";
-      if (!type.includes("pdf")) throw new Error("The server did not return a PDF.");
-      const filename = filenameFrom(res, target);
-      const url = URL.createObjectURL(await res.blob());
-      if (gen !== generation.current) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      setEntries((prev) => ({ ...prev, [target]: { status: "ready", url, filename } }));
-    } catch (e) {
-      if (gen !== generation.current) return;
-      setEntries((prev) => ({
-        ...prev,
-        [target]: { status: "error", message: e instanceof Error ? e.message : "The form could not be loaded." },
-      }));
-    }
+  const put = useCallback((key: string, entry: Entry) => {
+    entriesRef.current = { ...entriesRef.current, [key]: entry };
+    setEntries(entriesRef.current);
   }, []);
 
-  // Load the selected version when the dialog opens or the language changes.
+  const clearAll = useCallback(() => {
+    for (const e of Object.values(entriesRef.current)) if (e.status === "ready") URL.revokeObjectURL(e.url);
+    entriesRef.current = {};
+    setEntries({});
+  }, []);
+
+  const load = useCallback(
+    async (target: Lang, officeFilter: string) => {
+      const key = keyOf(target, officeFilter);
+      const existing = entriesRef.current[key];
+      if (existing && existing.status !== "error") return; // already loading or ready
+
+      const gen = generation.current;
+      put(key, { status: "loading" });
+
+      try {
+        const params = new URLSearchParams({ lang: target });
+        if (officeFilter) params.set("office_id", officeFilter);
+        const res = await fetch(`${ENDPOINT}?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) {
+          let message = "The form could not be loaded.";
+          try {
+            const body = await res.json();
+            message = body?.error?.message ?? body?.message ?? message;
+          } catch {
+            /* not JSON */
+          }
+          throw new Error(message);
+        }
+        const type = res.headers.get("content-type") ?? "";
+        if (!type.includes("pdf")) throw new Error("The server did not return a PDF.");
+        const filename = filenameFrom(res, target);
+        const url = URL.createObjectURL(await res.blob());
+        if (gen !== generation.current) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        put(key, { status: "ready", url, filename });
+      } catch (e) {
+        if (gen !== generation.current) return;
+        put(key, { status: "error", message: e instanceof Error ? e.message : "The form could not be loaded." });
+      }
+    },
+    [put],
+  );
+
+  // Load the selected version when the dialog opens, or the language or office changes.
   useEffect(() => {
-    if (open) void load(lang);
-  }, [open, lang, load]);
+    if (open) void load(lang, office);
+  }, [open, lang, office, load]);
 
   // On close: free the blob URLs and start fresh next time (so a replaced template is picked up).
   useEffect(() => {
     if (open) return;
     generation.current += 1;
-    setEntries((prev) => {
-      for (const e of Object.values(prev)) if (e?.status === "ready") URL.revokeObjectURL(e.url);
-      return {};
-    });
-  }, [open]);
+    clearAll();
+    setPicked(null);
+  }, [open, clearAll]);
 
   // Free everything on unmount.
   useEffect(
@@ -112,12 +145,23 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
     openerRef.current = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus());
+    requestAnimationFrame(() =>
+      dialogRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(),
+    );
     return () => {
       document.body.style.overflow = prevOverflow;
       openerRef.current?.focus?.();
     };
   }, [open]);
+
+  const sortedOffices = useMemo(
+    () =>
+      [...offices].sort(
+        (a, b) => (a.office_no ?? 9999) - (b.office_no ?? 9999) || a.name.localeCompare(b.name),
+      ),
+    [offices],
+  );
+  const officeName = sortedOffices.find((o) => o.id === office)?.name ?? null;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -147,7 +191,8 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
     requestAnimationFrame(() => dialogRef.current?.querySelector<HTMLElement>(`[data-lang="${next}"]`)?.focus());
   };
 
-  const entry = entries[lang];
+  const key = keyOf(lang, office);
+  const entry = entries[key];
   const current = LANGS.find((l) => l.id === lang)!;
 
   const download = () => {
@@ -230,6 +275,31 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
               </div>
             </div>
 
+            {/* Office: locked for restricted users, selectable for full-access users */}
+            <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50/60 px-5 py-2.5">
+              <span className="text-xs font-medium text-slate-600">Office Name:</span>
+              {restricted ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700">
+                  <Lock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  {officeName ?? "Your office"}
+                </span>
+              ) : (
+                <select
+                  aria-label="Office to print on the form"
+                  value={office}
+                  onChange={(e) => setPicked(e.target.value)}
+                  className="max-w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 sm:min-w-72"
+                >
+                  <option value="">No office name (blank)</option>
+                  {sortedOffices.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
             {/* Preview */}
             <div className="relative min-h-0 flex-1 bg-slate-100">
               {(!entry || entry.status === "loading") && (
@@ -244,7 +314,7 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
                   <p className="text-sm text-slate-700">{entry.message}</p>
                   <button
                     type="button"
-                    onClick={() => void load(lang)}
+                    onClick={() => void load(lang, office)}
                     className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
                   >
                     Try again
@@ -254,7 +324,7 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
 
               {entry?.status === "ready" && (
                 <iframe
-                  key={lang}
+                  key={key}
                   src={`${entry.url}#toolbar=0&navpanes=0&view=FitH`}
                   title={`${current.label} CSM form preview`}
                   className="h-full w-full border-0 bg-white"
@@ -265,7 +335,11 @@ export function FormPreviewModal({ open, onClose }: { open: boolean; onClose: ()
             {/* Footer */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-3">
               <p className="text-xs text-slate-500">
-                Blank form for printing. If the preview does not appear on your device, use Download.
+                Blank form for printing.{" "}
+                {officeName
+                  ? "The office name is printed under the header."
+                  : "No office is selected, so the office name line is left blank."}{" "}
+                If the preview does not appear on your device, use Download.
               </p>
               <button
                 type="button"

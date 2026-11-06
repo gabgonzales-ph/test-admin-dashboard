@@ -234,6 +234,9 @@ export default function DashboardTab() {
 
             <FormPreviewModal
         open={showForm}
+        officeId={officeId}
+        offices={offices}
+         restricted={restricted}
         onClose={() => {
           setShowForm(false);
           fabRef.current?.focus(); // the menu item that opened it no longer exists, so return focus to the cog

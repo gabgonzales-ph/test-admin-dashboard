@@ -2,7 +2,7 @@ import { Elysia, t } from "elysia";
 import { supabase, authenticatedSupabase } from "@/backend/config/database";
 import { successResponse, errorResponse } from "@/backend/utils/response";
 import { buildCsmXlsx, CsmTemplateError } from "@/backend/utils/csm/csmExcel";
-
+import { generateBlankCsmPdf, templateFileName } from "@/backend/utils/csm/csmPdfService";
 import { authMiddleware } from "@/backend/middleware/auth";
 import { errorHandler, AppError } from "@/backend/middleware/error";
 
@@ -16,10 +16,6 @@ const ALL_OFFICES_NAME = "City Government of San Pablo";
 const XLSX_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-  const FORM_TEMPLATES = {
-  tl: { path: "forms/csm/csm-tl-v2.pdf"},
-  en: { path: "forms/csm/csm-en-v2.pdf"},
-} as const;
 
 const csvEscape = (value: unknown) => {
   const text = value == null ? "" : String(value);
@@ -462,36 +458,49 @@ export const csmStatsRoute = new Elysia()
     },
   )
 
-    // ---------- Blank CSM form (Download CSM Form action) ----------
-  // Paths come from this fixed map, never from the client.
+  // ---------- Blank CSM form with the office name filled in ----------
   .get(
     "/csm-response/form-template",
     async ({ query, set, user }) => {
-      await resolveCsmScope(user); // same csm permission / office gate as the other CSM routes
+      // Restricted users are forced to their own office (any office_id they send is ignored).
+      // Full-access users get the office they picked, or none for a blank line.
+      const scope = await resolveCsmScope(user, query.office_id);
 
-      const file = FORM_TEMPLATES[query.lang];
-      const filename = file.path.split("/").pop()!;
-      const { data, error } = await authenticatedSupabase.storage
-        .from("documents")
-        .download(file.path);
+      let officeName: string | null = null;
+      if (scope.officeId) {
+        const office = await resolveOfficeName(scope.officeId);
+        if (!office.ok) {
+          set.status = 404;
+          return errorResponse("CSM_FORM_OFFICE_NOT_FOUND", "Office not found.");
+        }
+        officeName = office.name;
+      }
 
-      if (error || !data) {
-        console.error("[CSM FORM] template download failed:", file.path, error);
+      try {
+        const bytes = await generateBlankCsmPdf(query.lang, officeName);
+              // Storage file name, plus the office name when one is filled in.
+      const base = templateFileName(query.lang).replace(/\.pdf$/i, "");
+       const filename = officeName ? `${base}_${safeName(officeName)}.pdf` : `${base}.pdf`;
+        
+        return new Response(new Uint8Array(bytes), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": `inline; filename="${filename}"`,
+            "Cache-Control": "private, no-store",
+          },
+        });
+      } catch (err) {
+        console.error("[CSM FORM] generation failed:", err);
         set.status = 500;
         return errorResponse("CSM_FORM_TEMPLATE_UNAVAILABLE", "The form template could not be loaded.");
       }
-
-      return new Response(new Uint8Array(await data.arrayBuffer()), {
-        status: 200,
-        headers: {
-          "Content-Type": "application/pdf",
-          "Content-Disposition": `inline; filename="${filename}"`,
-          "Cache-Control": "private, no-store",
-        },
-      });
     },
     {
-      query: t.Object({ lang: t.Union([t.Literal("tl"), t.Literal("en")]) }),
+      query: t.Object({
+        lang: t.Union([t.Literal("tl"), t.Literal("en")]),
+        office_id: t.Optional(t.String({ format: "uuid" })),
+      }),
     },
   )
 
