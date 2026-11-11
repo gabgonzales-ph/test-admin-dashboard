@@ -46,6 +46,8 @@ export interface ServiceRow {
 
 export interface CSMStats {
   total_responses: number;
+  online_responses?: number | null;
+  written_responses?: number | null;
   offices_reporting: number;
   cc_awareness_pct: number | null;
   overall_satisfaction_pct: number | null;

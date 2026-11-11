@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { CSMHeader } from "./ui/header";
+import { CSMHeader, type RangeChange } from "./ui/header";
 import { LogsView } from "./ui/logs";
 import { RankingView } from "./ui/OfficeRatings";
 
@@ -16,59 +16,74 @@ import { DashboardOverlays } from "./dashboard/Overlays";
 import { FormPreviewModal } from "./ui/FormPreviewModal";
 import { buildFabActions } from "./dashboard/fabActions";
 import {
-  useArchiveYears, useCsmScope, useCsmStats, useLogs, useOffices, useRanking,
+  useCsmScope, useCsmStats, useLogs, useOffices, useRanking, useYears,
 } from "./dashboard/hooks";
 import { useCsmExport } from "./dashboard/useExport";
 import type { DashboardView } from "./dashboard/types";
 
-import { fmtDate, getCurrentYear, type Mode } from "./shared";
+import { fmtDate, getCurrentYear } from "./shared";
 
-export default function DashboardTab() {
+export default function DashboardTab({
+  initialTarget,
+}: {
+  // Set when the user came from the Manual Entry Actions Menu. Read once on mount.
+  initialTarget?: "insights" | "ranking" | "logs";
+}) {
   const thisYear = getCurrentYear();
 
   /* ---------- Filters and view state ---------- */
 
   const [officeId, setOfficeId] = useState<string>("");
+  const [year, setYear] = useState<number>(thisYear);
   const [dateFrom, setDateFrom] = useState<string>(`${thisYear}-01-01`);
   const [dateTo, setDateTo] = useState<string>(`${thisYear}-12-31`);
-  const [mode, setMode] = useState<Mode>("current");
-  const [view, setView] = useState<DashboardView>("dashboard");
-  const [showInsights, setShowInsights] = useState(false);
+  const [view, setView] = useState<DashboardView>(
+    initialTarget === "logs" ? "logs" : initialTarget === "ranking" ? "ranking" : "dashboard",
+  );
+  const [showInsights, setShowInsights] = useState(initialTarget === "insights");
   const [showQr, setShowQr] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const fabRef = useRef<HTMLButtonElement>(null);
+
+  // Every year is read from the live records. Only Insights is limited to the current year.
+  const isPastYear = year !== thisYear;
+
+  // The date picker commits the year and the dates together, so they update in one render.
+  const changeRange = useCallback(({ year: y, from, to }: RangeChange) => {
+    setYear(y);
+    setDateFrom(from);
+    setDateTo(to);
+  }, []);
 
   /* ---------- Data ---------- */
 
   const { scope, scopeError, restricted } = useCsmScope();
   const offices = useOffices();
-  const { archiveYears, archiveYear, setArchiveYear } = useArchiveYears();
-  const { stats, loading, error, noArchive } = useCsmStats({
-    scope, mode, archiveYear, officeId, dateFrom, dateTo,
-  });
+  const years = useYears(thisYear);
+  const { stats, loading, error } = useCsmStats({ scope, officeId, dateFrom, dateTo });
 
   const showLogs = view === "logs";
   const { ranking, rankingLoading, rankingError } = useRanking({
-    enabled: !restricted && view === "ranking" && mode === "current",
+    enabled: !restricted && view === "ranking",
     dateFrom,
     dateTo,
   });
   const logs = useLogs({ active: showLogs, officeId, dateFrom, dateTo });
 
   const { exporting, exportError, dismissExportError, exportFile, generateQr } = useCsmExport({
-    officeId, dateFrom, dateTo, mode, archiveYear, noArchive, restricted, scope,
+    officeId, dateFrom, dateTo, restricted, scope,
     openQrModal: () => setShowQr(true),
   });
 
-  /* ---------- Scope, mode and view rules ---------- */
+  /* ---------- Scope, year and view rules ---------- */
 
   // Restricted users are locked to their own office.
   useEffect(() => {
     if (scope?.restricted && scope.office_id) setOfficeId(scope.office_id);
   }, [scope]);
 
-  useEffect(() => { if (mode === "archive") setView("dashboard"); }, [mode]);
-  useEffect(() => { if (mode === "archive") setShowInsights(false); }, [mode]);
+  // Insights covers the current year only.
+  useEffect(() => { if (isPastYear) setShowInsights(false); }, [isPastYear]);
   useEffect(() => { if (restricted) setView((v) => (v === "ranking" ? "dashboard" : v)); }, [restricted]);
 
   const setOfficeLocked = useCallback(
@@ -103,15 +118,6 @@ export default function DashboardTab() {
 
   /* ---------- Derived values ---------- */
 
-  const exportDisabled = mode === "archive" && (loading || noArchive || archiveYear === null);
-  const exportDisabledReason =
-    mode !== "archive" ? undefined
-    : archiveYear === null ? "No archives yet"
-    : noArchive ? "No archived data for this office"
-    : undefined;
-
-  const archivedAt = archiveYears.find((y) => y.year === archiveYear)?.archived_at;
-
   const scopeLabel = `${offices.find((o) => o.id === officeId)?.name ?? "All offices"} · ${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
 
   const rankingUnassigned =
@@ -120,7 +126,7 @@ export default function DashboardTab() {
       : 0;
 
   const fabActions = buildFabActions({
-    mode, restricted, view, loading, exporting,
+    pastYear: isPastYear, restricted, view, loading, exporting,
     onInsights: openInsights,
     onToggleRanking: toggleRanking,
     onToggleLogs: toggleLogs,
@@ -146,19 +152,14 @@ export default function DashboardTab() {
           officeId={officeId}
           setOfficeId={setOfficeLocked}
           dateFrom={dateFrom}
-          setDateFrom={setDateFrom}
           dateTo={dateTo}
-          setDateTo={setDateTo}
+          onRangeChange={changeRange}
           onExport={exportFile}
           exporting={exporting}
-          mode={mode}
-          setMode={setMode}
           thisYear={thisYear}
-          archiveYears={archiveYears}
-          archiveYear={archiveYear}
-          setArchiveYear={setArchiveYear}
-          exportDisabled={exportDisabled}
-          exportDisabledReason={exportDisabledReason}
+          year={year}
+          years={years}
+          exportDisabled={false}
           hideOffice={view === "ranking"}
           lockOffice={restricted}
         />
@@ -167,11 +168,14 @@ export default function DashboardTab() {
           error={error}
           exportError={exportError}
           onDismissExportError={dismissExportError}
-          mode={mode}
-          archiveYear={archiveYear}
-          archivedAt={archivedAt}
-          noArchive={noArchive}
         />
+
+        {isPastYear && (
+          <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+            Showing {year} from the live records. Figures can change if late written entries dated {year} are
+            encoded. Insights covers the current year only.
+          </p>
+        )}
 
         <StatCardsRow stats={stats} loading={loading} />
 
@@ -209,7 +213,7 @@ export default function DashboardTab() {
             <ServicesCard
               stats={stats}
               loading={loading}
-              mode={mode}
+              pastYear={isPastYear}
               officeId={officeId}
               offices={offices}
             />
@@ -221,7 +225,7 @@ export default function DashboardTab() {
         fabActions={fabActions}
         fabRef={fabRef}
         showInsights={showInsights}
-        mode={mode}
+        pastYear={isPastYear}
         officeId={officeId}
         dateFrom={dateFrom}
         dateTo={dateTo}
@@ -232,11 +236,11 @@ export default function DashboardTab() {
         onCloseQr={() => setShowQr(false)}
       />
 
-            <FormPreviewModal
+      <FormPreviewModal
         open={showForm}
         officeId={officeId}
         offices={offices}
-         restricted={restricted}
+        restricted={restricted}
         onClose={() => {
           setShowForm(false);
           fabRef.current?.focus(); // the menu item that opened it no longer exists, so return focus to the cog

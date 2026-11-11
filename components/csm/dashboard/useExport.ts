@@ -3,43 +3,35 @@
 import { useCallback, useState } from "react";
 import type { ExportFormat } from "../ui/header";
 import { downloadQrs } from "../ui/qrdownload";
-import type { Mode } from "../shared";
 import type { CsmScope } from "./types";
 
 // CSV/Excel export and QR download, with a shared "exporting" flag and error banner.
+// Exports read the live records for the selected date range, whatever the year.
 export function useCsmExport(args: {
   officeId: string;
   dateFrom: string;
   dateTo: string;
-  mode: Mode;
-  archiveYear: number | null;
-  noArchive: boolean;
   restricted: boolean;
   scope: CsmScope | null;
   openQrModal: () => void;
 }) {
-  const { officeId, dateFrom, dateTo, mode, archiveYear, noArchive, restricted, scope, openQrModal } = args;
+  const { officeId, dateFrom, dateTo, restricted, scope, openQrModal } = args;
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const exportFile = useCallback(async (format: ExportFormat) => {
-    if (exporting || (mode === "archive" && noArchive)) return;
+    if (exporting) return;
     setExporting(true);
     setExportError(null);
     const kind = format === "excel" ? "Excel template" : "CSV file";
     try {
       const params = new URLSearchParams();
       if (officeId) params.set("office_id", officeId);
+      if (dateFrom) params.set("date_from", dateFrom);
+      if (dateTo) params.set("date_to", dateTo);
 
       const suffix = format === "excel" ? "/excel" : "";
-      let url = `/api/csm-response/export${suffix}`;
-      if (mode === "archive") {
-        if (archiveYear === null) return;
-        url = `/api/csm-response/archives/${archiveYear}/export${suffix}`;
-      } else {
-        if (dateFrom) params.set("date_from", dateFrom);
-        if (dateTo) params.set("date_to", dateTo);
-      }
+      const url = `/api/csm-response/export${suffix}`;
 
       const res = await fetch(`${url}?${params.toString()}`);
       if (!res.ok) {
@@ -72,7 +64,7 @@ export function useCsmExport(args: {
     } finally {
       setExporting(false);
     }
-  }, [officeId, dateFrom, dateTo, exporting, mode, archiveYear, noArchive]);
+  }, [officeId, dateFrom, dateTo, exporting]);
 
   // Full access: pick offices in the modal. Restricted: download their own QR directly.
   const generateQr = useCallback(async () => {

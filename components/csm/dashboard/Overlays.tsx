@@ -6,17 +6,18 @@ import { AnimatePresence } from "framer-motion";
 import { ActionsFab, type FabAction } from "../ui/ActionsFab";
 import { InsightsPanel } from "../ui/InsightsPanel";
 import { GenerateQr } from "../ui/qrmodal";
-import type { Mode, Office } from "../shared";
+import type { Office } from "../shared";
 
 // Everything that floats above the page: the Actions menu, the Insights panel and the QR modal.
+// Insights covers the current year only, so the panel never opens for a past year.
 export function DashboardOverlays({
-  fabActions, fabRef, showInsights, mode, officeId, dateFrom, dateTo, scopeLabel, onCloseInsights,
+  fabActions, fabRef, showInsights, pastYear, officeId, dateFrom, dateTo, scopeLabel, onCloseInsights,
   showQr, offices, onCloseQr,
 }: {
   fabActions: FabAction[];
   fabRef: RefObject<HTMLButtonElement | null>;
   showInsights: boolean;
-  mode: Mode;
+  pastYear: boolean;
   officeId: string;
   dateFrom: string;
   dateTo: string;
@@ -34,7 +35,7 @@ export function DashboardOverlays({
       {typeof document !== "undefined" &&
         createPortal(
           <AnimatePresence>
-            {showInsights && mode === "current" && (
+            {showInsights && !pastYear && (
               <InsightsPanel
                 key="insights"
                 officeId={officeId}

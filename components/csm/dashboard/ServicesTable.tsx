@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { ClipboardCheck, Eye, EyeOff, Search, X } from "lucide-react";
 import { Card, SkeletonRows, EmptyRow } from "../ui/tables";
-import { distributePct, fmtPct, ratingTone, type CSMStats, type Mode, type Office } from "../shared";
+import { distributePct, fmtPct, ratingTone, type CSMStats, type Office } from "../shared";
 import { SERVICES_PREVIEW } from "./types";
 
 const BTN =
@@ -45,11 +45,11 @@ function ShowMoreFooter({
 }
 
 export function ServicesCard({
-  stats, loading, mode, officeId, offices,
+  stats, loading, pastYear, officeId, offices,
 }: {
   stats: CSMStats | null;
   loading: boolean;
-  mode: Mode;
+  pastYear: boolean;
   officeId: string;
   offices: Office[];
 }) {
@@ -117,7 +117,7 @@ export function ServicesCard({
   };
 
   const unavailedAll = useMemo(() => {
-    if (mode === "archive" || loading || !stats) return [];
+       if (pastYear || loading || !stats) return [];
     const norm = (s: string) => s.trim().toLowerCase();
     const availed = new Set((stats.services ?? []).map((r) => norm(r.service)));
     const scopeOffices = officeId ? offices.filter((o) => o.id === officeId) : offices;
@@ -129,7 +129,7 @@ export function ServicesCard({
           .map((s) => ({ service: s, office: o.name })),
       )
       .sort((a, b) => a.office.localeCompare(b.office) || a.service.localeCompare(b.service));
-  }, [mode, loading, stats, offices, officeId]);
+  }, [pastYear, loading, stats, offices, officeId]);
 
   const unavailed = useMemo(
     () => (q ? unavailedAll.filter((u) => fold(u.service).includes(q)) : unavailedAll),
@@ -140,7 +140,7 @@ export function ServicesCard({
   // Searching opens the unavailed panel when it has matches; clearing the search closes it
   // again, but only if the search was what opened it.
   useEffect(() => {
-    if (mode !== "current" || loading) return;
+    if (pastYear || loading) return;
     if (q && unavailed.length > 0) {
       if (!showUnavailed) {
         autoOpenedRef.current = true;
@@ -153,7 +153,7 @@ export function ServicesCard({
     // showUnavailed is intentionally omitted: a manual close must not reopen the panel
     // until the search results change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, unavailed.length, mode, loading]);
+  }, [q, unavailed.length, pastYear, loading]);
 
   return (
     <Card
@@ -190,7 +190,7 @@ export function ServicesCard({
             )}
           </div>
 
-          {mode === "current" && (
+          {!pastYear && (
             <button
               type="button"
               onClick={() => {
@@ -280,7 +280,7 @@ export function ServicesCard({
         />
       )}
 
-      {showUnavailed && mode === "current" && (
+      {showUnavailed && !pastYear && (
         <motion.div
           ref={unavailedRef}
           initial={{ opacity: 0, y: -4 }}

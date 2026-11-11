@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type {
-  ArchiveYear, CSMStats, LogCursor, LogRowData, Mode, Office, RankingRow,
+  CSMStats, LogCursor, LogRowData, Office, RankingRow,
 } from "../shared";
 import type { CsmScope } from "./types";
 
@@ -42,41 +42,36 @@ export function useOffices() {
   return offices;
 }
 
-/* ---------- Archive years ---------- */
+/* ---------- Years that have responses (newest first, always includes the current year) ---------- */
 
-export function useArchiveYears() {
-  const [archiveYears, setArchiveYears] = useState<ArchiveYear[]>([]);
-  const [archiveYear, setArchiveYear] = useState<number | null>(null);
+export function useYears(thisYear: number) {
+  const [years, setYears] = useState<number[]>([thisYear]);
 
   useEffect(() => {
-    fetch("/api/csm-response/archives")
+    fetch("/api/csm-response/years")
       .then((r) => r.json())
       .then((res) => {
-        const years: ArchiveYear[] = res.data ?? [];
-        setArchiveYears(years);
-        if (years.length) setArchiveYear(years[0].year);
+        const list: number[] = (res.data ?? []).map(Number).filter(Number.isFinite);
+        setYears(Array.from(new Set([thisYear, ...list])).sort((a, b) => b - a));
       })
-      .catch(() => setArchiveYears([]));
-  }, []);
+      .catch(() => setYears([thisYear]));
+  }, [thisYear]);
 
-  return { archiveYears, archiveYear, setArchiveYear };
+  return years;
 }
 
-/* ---------- Stats (live or archived) ---------- */
+/* ---------- Stats (live records for the selected date range) ---------- */
 
 export function useCsmStats(args: {
   scope: CsmScope | null;
-  mode: Mode;
-  archiveYear: number | null;
   officeId: string;
   dateFrom: string;
   dateTo: string;
 }) {
-  const { scope, mode, archiveYear, officeId, dateFrom, dateTo } = args;
+  const { scope, officeId, dateFrom, dateTo } = args;
   const [stats, setStats] = useState<CSMStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [noArchive, setNoArchive] = useState(false);
 
   useEffect(() => {
     if (!scope) return; // wait until we know which office(s) this user may see
@@ -85,29 +80,10 @@ export function useCsmStats(args: {
     (async () => {
       setLoading(true);
       setError(false);
-      setNoArchive(false);
 
       try {
         const params = new URLSearchParams();
         if (officeId) params.set("office_id", officeId);
-
-        if (mode === "archive") {
-          if (archiveYear === null) {
-            if (!cancelled) setStats(null);
-            return;
-          }
-          const res = await fetch(`/api/csm-response/archives/${archiveYear}?${params.toString()}`);
-          if (cancelled) return;
-          if (res.status === 404) {
-            setStats(null);
-            setNoArchive(true);
-            return;
-          }
-          const json = await res.json();
-          if (!cancelled) setStats(json.data ?? null);
-          return;
-        }
-
         if (dateFrom) params.set("date_from", dateFrom);
         if (dateTo) params.set("date_to", dateTo);
         const res = await fetch(`/api/csm-response/stats?${params.toString()}`);
@@ -124,9 +100,9 @@ export function useCsmStats(args: {
     })();
 
     return () => { cancelled = true; };
-  }, [scope, mode, archiveYear, officeId, dateFrom, dateTo]);
+  }, [scope, officeId, dateFrom, dateTo]);
 
-  return { stats, loading, error, noArchive };
+  return { stats, loading, error };
 }
 
 /* ---------- Office ranking (full-access users only) ---------- */

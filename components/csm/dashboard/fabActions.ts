@@ -1,13 +1,13 @@
 // components/csm/dashboard/fabActions.ts
 import { FileDown, LayoutDashboard, List, Podium, QrCode } from "lucide-react";
 import { GeminiIcon, type FabAction } from "../ui/ActionsFab";
-import type { Mode } from "../shared";
 import type { DashboardView } from "./types";
 
-// Floating menu entries. Archived years only get the QR action (no insights/ratings/logs);
-// restricted users have no ranking view.
+// Floating menu entries. Every year is read from the live records, so ratings, logs,
+// the form and the QR are available for past years too. Restricted users have no ranking view.
+// Insights covers the current year only (the panel itself is guarded in Overlays.tsx).
 export function buildFabActions(args: {
-  mode: Mode;
+  pastYear: boolean;
   restricted: boolean;
   view: DashboardView;
   loading: boolean;
@@ -16,9 +16,9 @@ export function buildFabActions(args: {
   onToggleRanking: () => void;
   onToggleLogs: () => void;
   onQr: () => void;
-   onDownloadForm: () => void;
+  onDownloadForm: () => void;
 }): FabAction[] {
-  const { mode, restricted, view, loading, exporting, onInsights, onToggleRanking, onToggleLogs, onQr, onDownloadForm } = args;
+  const { pastYear, restricted, view, loading, exporting, onInsights, onToggleRanking, onToggleLogs, onQr, onDownloadForm } = args;
 
   const qrAction: FabAction = {
     id: "qr",
@@ -28,18 +28,16 @@ export function buildFabActions(args: {
     disabled: exporting,
   };
 
-   const formAction: FabAction = {
+  const formAction: FabAction = {
     id: "download-form",
     label: "Download CSM Form",
     icon: FileDown,
     onSelect: onDownloadForm,
   };
 
-// 
-  if (mode === "archive") return [formAction, qrAction];
-
   return [
-    // { id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights },
+    // Currently switched off. When re-enabling, keep it current-year only:
+    // ...(pastYear ? [] : [{ id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights } satisfies FabAction]),
     ...(restricted
       ? []
       : [{
@@ -59,6 +57,5 @@ export function buildFabActions(args: {
     },
     formAction,
     qrAction,
-    
   ];
 }

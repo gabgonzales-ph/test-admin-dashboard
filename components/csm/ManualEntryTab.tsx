@@ -1,10 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+// import { useMemo } from "react";            // period picker (disabled for now)
+// import { Loader2 } from "lucide-react";     // counter spinner (disabled for now)
 import { EntryForm } from "./manual-entry/entryform";
-import { EntryLogs } from "./manual-entry/entrylogs";
+// import { EntryLogs } from "./manual-entry/entrylogs"; // Written Response Logs (disabled for now)
 
+// Actions Menu (same floating menu as the Dashboard tab)
+import { DashboardOverlays } from "./dashboard/Overlays";
+import { FormPreviewModal } from "./ui/FormPreviewModal";
+import { buildFabActions } from "./dashboard/fabActions";
+import { useCsmScope, useOffices } from "./dashboard/hooks";
+import { useCsmExport } from "./dashboard/useExport";
+
+/* Period picker / counter helpers (disabled for now)
 const currentYearManila = () =>
   Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date()));
 
@@ -12,18 +21,66 @@ const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
+*/
 
 type Summary = { office_name: string; services: string[]; total: number };
 
-export default function ManualEntryTab() {
-  const year = currentYearManila();
-  const [period, setPeriod] = useState<string>("all"); // "all" or "01".."12"
+// What the Dashboard tab should open when an action is chosen from here.
+export type DashboardTarget = "insights" | "ranking" | "logs";
+
+type Props = {
+  // Switches CSMSection to the Dashboard tab and opens the chosen view.
+  onOpenDashboard?: (target: DashboardTarget) => void;
+};
+
+const currentYearManila = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date());
+
+export default function ManualEntryTab({ onOpenDashboard }: Props) {
+  // const [period, setPeriod] = useState<string>("all"); // "all" or "01".."12"
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const reqId = useRef(0);
 
+  /* ---------- Actions Menu ---------- */
+
+  const year = currentYearManila();
+  const { scope, restricted } = useCsmScope();
+  const offices = useOffices();
+  const [showQr, setShowQr] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const fabRef = useRef<HTMLButtonElement>(null);
+
+  // Manual Entry files everything under the user's own office.
+  const officeId = scope?.office_id ?? "";
+
+  const { exporting, generateQr } = useCsmExport({
+    officeId,
+    dateFrom: `${year}-01-01`,
+    dateTo: `${year}-12-31`,
+    restricted,
+    scope,
+    openQrModal: () => setShowQr(true),
+  });
+
+  // Same list as the Dashboard tab. Insights, Office Ratings and Response Logs
+  // switch to the Dashboard tab and open that view there.
+  const fabActions = buildFabActions({
+    pastYear: false,
+    restricted,
+    view: "dashboard",
+    loading: false,
+    exporting,
+    onInsights: () => onOpenDashboard?.("insights"),
+    onToggleRanking: () => onOpenDashboard?.("ranking"),
+    onToggleLogs: () => onOpenDashboard?.("logs"),
+    onQr: generateQr,
+    onDownloadForm: () => setShowForm(true),
+  });
+
+  /* Date range for the period picker (disabled for now)
   const { dateFrom, dateTo, label } = useMemo(() => {
     if (period === "all") {
       return { dateFrom: `${year}-01-01`, dateTo: `${year}-12-31`, label: String(year) };
@@ -36,13 +93,17 @@ export default function ManualEntryTab() {
       label: `${MONTHS[m - 1]} ${year}`,
     };
   }, [period, year]);
+  */
 
+  // The summary route is still needed for the office name and services list.
+  // The date range is not used for display now, so the whole current year is sent.
   const load = useCallback(async () => {
     const id = ++reqId.current;
     setLoading(true);
     try {
+      const y = currentYearManila();
       const res = await fetch(
-        `/api/csm-response/written/summary?date_from=${dateFrom}&date_to=${dateTo}`
+        `/api/csm-response/written/summary?date_from=${y}-01-01&date_to=${y}-12-31`
       );
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error?.message ?? json?.message ?? "Couldn't load Manual Entry.");
@@ -55,7 +116,7 @@ export default function ManualEntryTab() {
     } finally {
       if (id === reqId.current) setLoading(false);
     }
-  }, [dateFrom, dateTo]);
+  }, []);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -71,7 +132,7 @@ export default function ManualEntryTab() {
   }
 
   return (
-    <div className="space-y-6 pt-4">
+    <div className="relative space-y-6 pt-4">
       <div>
         <h2 className="text-3xl font-semibold tracking-tight text-slate-900">Manual Entry</h2>
         <p className="mt-1 text-md text-slate-500">
@@ -83,6 +144,37 @@ export default function ManualEntryTab() {
         <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
       )}
 
+      {/* Form now takes the whole tab. */}
+      <EntryForm services={summary?.services ?? []} onSaved={onSaved} />
+
+      {/* Actions Menu (floating cog). Insights is shown on the Dashboard tab, so it stays closed here. */}
+      <DashboardOverlays
+        fabActions={fabActions}
+        fabRef={fabRef}
+        showInsights={false}
+        pastYear={false}
+        officeId={officeId}
+        dateFrom={`${year}-01-01`}
+        dateTo={`${year}-12-31`}
+        scopeLabel={summary?.office_name ?? ""}
+        onCloseInsights={() => {}}
+        showQr={showQr}
+        offices={offices}
+        onCloseQr={() => setShowQr(false)}
+      />
+
+      <FormPreviewModal
+        open={showForm}
+        officeId={officeId}
+        offices={offices}
+        restricted={restricted}
+        onClose={() => {
+          setShowForm(false);
+          fabRef.current?.focus(); // the menu item that opened it no longer exists, so return focus to the cog
+        }}
+      />
+
+      {/* Counter, period picker and Written Response Logs (disabled for now)
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
         <EntryForm services={summary?.services ?? []} onSaved={onSaved} />
 
@@ -123,6 +215,7 @@ export default function ManualEntryTab() {
           <EntryLogs dateFrom={dateFrom} dateTo={dateTo} refreshKey={refreshKey} />
         </div>
       </div>
+      */}
     </div>
   );
 }

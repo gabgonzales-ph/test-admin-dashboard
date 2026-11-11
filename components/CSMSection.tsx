@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { BarChart3, PenLine } from "lucide-react";
 import DashboardTab from "./csm/DashboardTab";
-import ManualEntryTab from "./csm/ManualEntryTab";
+import ManualEntryTab, { type DashboardTarget } from "./csm/ManualEntryTab";
 
 type Tab = "report" | "entry";
 
@@ -14,13 +14,27 @@ const TABS: { id: Tab; label: string; icon: typeof BarChart3 }[] = [
 
 export default function CSMSection({ initialTab = "report" }: { initialTab?: Tab }) {
   const [tab, setTab] = useState<Tab>(initialTab);
+  // View the Dashboard should open on when reached from the Manual Entry Actions Menu.
+  const [target, setTarget] = useState<DashboardTarget | undefined>();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  // Choosing the Dashboard tab yourself always starts on the plain dashboard.
+  const selectTab = (id: Tab) => {
+    if (id === "report") setTarget(undefined);
+    setTab(id);
+  };
+
+  // Called from the Manual Entry Actions Menu: switch to the Dashboard and open that view.
+  const openDashboard = (t: DashboardTarget) => {
+    setTarget(t);
+    setTab("report");
+  };
 
   const onKeyDown = (e: React.KeyboardEvent, i: number) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
     const next = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
-    setTab(TABS[next].id);
+    selectTab(TABS[next].id);
     refs.current[next]?.focus();
   };
 
@@ -39,7 +53,7 @@ export default function CSMSection({ initialTab = "report" }: { initialTab?: Tab
               aria-selected={active}
               aria-controls={`csm-panel-${t.id}`}
               tabIndex={active ? 0 : -1}
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
               onKeyDown={(e) => onKeyDown(e, i)}
               className={`-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30 ${
                 active
@@ -55,7 +69,11 @@ export default function CSMSection({ initialTab = "report" }: { initialTab?: Tab
       </div>
 
       <div role="tabpanel" id={`csm-panel-${tab}`} aria-labelledby={`csm-tab-${tab}`} className="pt-2">
-        {tab === "report" ? <DashboardTab /> : <ManualEntryTab />}
+        {tab === "report" ? (
+          <DashboardTab initialTarget={target} />
+        ) : (
+          <ManualEntryTab onOpenDashboard={openDashboard} />
+        )}
       </div>
     </div>
   );

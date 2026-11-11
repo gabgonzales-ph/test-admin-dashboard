@@ -242,7 +242,7 @@ export function EntryForm({
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {serverError}
             </div>
           )}
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-center gap-3">
             <button type="button" onClick={() => setView("edit")} disabled={submitting}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2.5 text-[13.5px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">
               <ArrowLeft className="h-3.5 w-3.5" /> {t.reviewBack}
@@ -396,7 +396,7 @@ export function EntryForm({
         </div>
       </Section>
 
-      <div className="flex justify-end">
+      <div className="flex justify-center">
         <button type="button" onClick={goReview}
           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-[13.5px] font-semibold text-white hover:bg-emerald-800">
           {t.reviewButton}

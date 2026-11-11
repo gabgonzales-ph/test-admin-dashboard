@@ -13,8 +13,15 @@ const STAT_TONES: Record<string, string> = {
   violet: "bg-violet-50 text-violet-600",
 };
 
+// Hover details for a card (for example Total Responses: online vs on-site).
+export type StatBreakdown = {
+  title: string;
+  lines: { label: string; value: string; note?: string }[];
+  sum?: { label: string; value: string };
+};
+
 export function StatCard({
-  index, icon: Icon, tone, label, value, legend, interpretation, action, footer,
+  index, icon: Icon, tone, label, value, legend, interpretation, action, footer, breakdown,
 }: {
   index: number;
   icon: React.ElementType;
@@ -25,17 +32,22 @@ export function StatCard({
   interpretation?: LegendTier | null;
   action?: React.ReactNode;
   footer?: React.ReactNode; // pinned to the bottom of the card
+  // Pass undefined while loading or when the data is not available; no tooltip is shown then.
+  // A card uses either `legend` or `breakdown`, not both.
+  breakdown?: StatBreakdown;
 }) {
   const showLegend = Boolean(legend);
+  const showBreakdown = Boolean(breakdown) && !showLegend;
+  const hasTooltip = showLegend || showBreakdown;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: index * 0.05 }}
-      tabIndex={showLegend ? 0 : undefined}
+      tabIndex={hasTooltip ? 0 : undefined}
       className={`group relative flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-        showLegend
+        hasTooltip
           ? "cursor-help transition-shadow hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30"
           : ""
       }`}
@@ -116,6 +128,35 @@ export function StatCard({
               );
             })}
           </ul>
+        </div>
+      )}
+
+      {/* Breakdown tooltip (same look as the legend tooltip) */}
+      {showBreakdown && breakdown && (
+        <div
+          role="tooltip"
+          className="pointer-events-none absolute left-0 top-full z-30 mt-2 w-64 translate-y-1 rounded-xl border border-slate-200 bg-white p-4 opacity-0 shadow-lg transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
+        >
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            {breakdown.title}
+          </p>
+          <ul className="space-y-1.5">
+            {breakdown.lines.map((l) => (
+              <li key={l.label} className="flex items-baseline justify-between gap-3 text-xs text-slate-600">
+                <span>{l.label}</span>
+                <span className="shrink-0 tabular-nums text-slate-900">
+                  {l.value}
+                  {l.note && <span className="ml-1.5 text-slate-400">{l.note}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {breakdown.sum && (
+            <div className="mt-2 flex items-baseline justify-between border-t border-slate-200 pt-2 text-xs font-semibold text-slate-900">
+              <span>{breakdown.sum.label}</span>
+              <span className="tabular-nums">{breakdown.sum.value}</span>
+            </div>
+          )}
         </div>
       )}
     </motion.div>

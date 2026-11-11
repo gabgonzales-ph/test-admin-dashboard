@@ -10,6 +10,7 @@ import {
   CC3_LABELS,
   SQD_LABELS,
   fmtDate,
+  getCurrentYear,
   sqdTone,
   titleCase,
   type LogRowData,
@@ -38,11 +39,16 @@ export function LogsView({
 
   const th = "border-b border-slate-200 py-2.5 pr-4 text-left text-xs font-semibold text-slate-500";
 
+  // Default view = the whole current year. The server then also lists responses that were
+  // encoded this year but dated in an earlier year, so explain them when they show up.
+  const thisYear = getCurrentYear();
+  const isDefaultRange = dateFrom === `${thisYear}-01-01` && dateTo === `${thisYear}-12-31`;
+  const hasEarlierYear = rows.some((r) => !r.transaction_date.startsWith(String(thisYear)));
+
   return (
     <Card
       title="CSM Responses Logs"
       icon={List}
-
     >
       {error && (
         <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -71,6 +77,7 @@ export function LogsView({
                 row={row}
                 showOffice={showOffice}
                 colCount={colCount}
+                flagEarlierYear={isDefaultRange}
                 open={openId === row.id}
                 onToggle={() => setOpenId((id) => (id === row.id ? null : row.id))}
               />
@@ -96,6 +103,11 @@ export function LogsView({
       {!loading && !error && rows.length > 0 && (
         <p className="mt-4 text-[11px] text-slate-400">Click a response to see the full details.</p>
       )}
+      {!loading && !error && isDefaultRange && hasEarlierYear && (
+        <p className="mt-1 text-[11px] text-slate-400">
+          Includes responses dated in earlier years that were encoded this year.
+        </p>
+      )}
     </Card>
   );
 }
@@ -103,12 +115,21 @@ export function LogsView({
 /* ---------- One response row ---------- */
 
 function LogRow({
-  row, showOffice, colCount, open, onToggle,
-}: { row: LogRowData; showOffice: boolean; colCount: number; open: boolean; onToggle: () => void }) {
+  row, showOffice, colCount, flagEarlierYear, open, onToggle,
+}: {
+  row: LogRowData;
+  showOffice: boolean;
+  colCount: number;
+  // Only the default view (whole current year) mixes in earlier-year rows, so only it shows the chip.
+  flagEarlierYear: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const sqd0 = row.sqd0 === "Not Applicable" ? "N/A" : row.sqd0;
   const cell = "border-b border-slate-100 py-3 pr-4 align-top";
   const detailsId = `csm-log-${row.id}`;
   const reduceMotion = useReducedMotion();
+  const earlierYear = flagEarlierYear && !row.transaction_date.startsWith(String(getCurrentYear()));
 
   return (
     <Fragment>
@@ -149,6 +170,14 @@ function LogRow({
         </td>
         <td className="border-b border-slate-100 py-3 align-top">
           <span className="text-xs text-slate-600">{fmtDate(row.transaction_date)}</span>
+          {earlierYear && (
+            <span
+              title="Dated in an earlier year but encoded this year"
+              className="ml-2 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+            >
+              Late
+            </span>
+          )}
         </td>
       </tr>
 
@@ -171,13 +200,13 @@ function LogRow({
                 <div className="space-y-5 px-5 pb-4 pt-3 text-xs">
                   {/* Respondent */}
                   <DetailGroup title="Respondent">
- <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
-  <Detail label="Name" value={row.client_name ?? "—"} />
-  <Detail label="Contact No." value={row.contact_no ?? "—"} />
-  <Detail label="Email" value={row.email_address ?? "—"} />
-  <Detail label="Sex · Age" value={`${row.sex ? titleCase(row.sex) : "—"} · ${row.age ?? "—"}`} />
-  <Detail label="Region" value={row.region ?? "—"} />
-</dl>
+                    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
+                      <Detail label="Name" value={row.client_name ?? "—"} />
+                      <Detail label="Contact No." value={row.contact_no ?? "—"} />
+                      <Detail label="Email" value={row.email_address ?? "—"} />
+                      <Detail label="Sex · Age" value={`${row.sex ? titleCase(row.sex) : "—"} · ${row.age ?? "—"}`} />
+                      <Detail label="Region" value={row.region ?? "—"} />
+                    </dl>
                   </DetailGroup>
 
                   {/* Ratings */}

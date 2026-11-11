@@ -1,18 +1,12 @@
 "use client";
 
-import type { Mode } from "../shared";
-
-// Load error, export error, and archive-mode notices shown above the stat cards.
+// Load error and export error notices shown above the stat cards.
 export function DashboardBanners({
-  error, exportError, onDismissExportError, mode, archiveYear, archivedAt, noArchive,
+  error, exportError, onDismissExportError,
 }: {
   error: boolean;
   exportError: string | null;
   onDismissExportError: () => void;
-  mode: Mode;
-  archiveYear: number | null;
-  archivedAt?: string | null;
-  noArchive: boolean;
 }) {
   return (
     <>
@@ -28,19 +22,6 @@ export function DashboardBanners({
           <button type="button" onClick={onDismissExportError} className="shrink-0 font-medium underline underline-offset-2 hover:text-red-900">
             Dismiss
           </button>
-        </div>
-      )}
-
-      {mode === "archive" && archiveYear !== null && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          Read-only snapshot of {archiveYear}
-          {archivedAt ? `, archived ${new Date(archivedAt).toLocaleDateString()}` : ""}.
-        </div>
-      )}
-
-      {noArchive && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          No archived data for this office in {archiveYear}.
         </div>
       )}
     </>
