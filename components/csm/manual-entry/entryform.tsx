@@ -25,12 +25,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function LangToggle({
-  lang, onChange, label,
-}: { lang: Lang; onChange: (l: Lang) => void; label: string }) {
+export function LangToggle({
+  lang, onChange, label, hideLabelOnPhones = false,
+}: { lang: Lang; onChange: (l: Lang) => void; label: string; hideLabelOnPhones?: boolean }) {
   return (
     <div className="flex items-center justify-end gap-2">
-      <span className="text-[12px] text-slate-500">{label}</span>
+      <span className={`text-[12px] text-slate-500 ${hideLabelOnPhones ? "max-sm:hidden" : ""}`}>{label}</span>
       <div role="group" aria-label={label}
         className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-white text-[12.5px] font-medium">
         {(["en", "tl"] as Lang[]).map((l) => (
@@ -47,14 +47,21 @@ function LangToggle({
 }
 
 export function EntryForm({
-  services, onSaved,
+  services, onSaved, lang: langProp, onLangChange,
 }: {
   services: string[];
   onSaved: (controlNo: string | null) => void;
+  // Pass both to control the language from outside (for example a toggle in the page header).
+  // The form then hides its own toggle. Leave them out to keep the toggle inside the form.
+  lang?: Lang;
+  onLangChange?: (l: Lang) => void;
 }) {
   // Display language only. Everything sent to the server stays language-independent
   // (English SQD phrases, numeric CC codes, clientType / sex keys).
-  const [lang, setLang] = useEntryLang();
+  const [ownLang, setOwnLang] = useEntryLang();
+  const external = langProp !== undefined && onLangChange !== undefined;
+  const lang = external ? langProp : ownLang;
+  const setLang = external ? onLangChange : setOwnLang;
   const t = CONTENT[lang];
 
   const [form, setForm] = useState<FormState>(blankForm);
@@ -226,7 +233,7 @@ export function EntryForm({
     ];
     return (
       <div ref={topRef} className="space-y-4">
-        <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />
+        {!external && <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />}
         <Section title={t.reviewTitle}>
           <p className="text-[12.5px] text-amber-700">{t.reviewWarning}</p>
           <dl className="divide-y divide-slate-100 text-sm">
@@ -262,7 +269,7 @@ export function EntryForm({
   /* ---------- Form ---------- */
   return (
     <div ref={topRef} className="space-y-4">
-      <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />
+      {!external && <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />}
 
       {hasSaved && (
         <div role="status" className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">

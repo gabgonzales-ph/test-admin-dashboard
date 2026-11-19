@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 // import { useMemo } from "react";            // period picker (disabled for now)
 // import { Loader2 } from "lucide-react";     // counter spinner (disabled for now)
-import { EntryForm } from "./manual-entry/entryform";
+import { EntryForm, LangToggle } from "./manual-entry/entryform";
+import { CONTENT } from "./manual-entry/content";
+import { useEntryLang } from "./manual-entry/useEntryLang";
 // import { EntryLogs } from "./manual-entry/entrylogs"; // Written Response Logs (disabled for now)
 
 // Actions Menu (same floating menu as the Dashboard tab)
@@ -43,6 +45,8 @@ export default function ManualEntryTab({ onOpenDashboard }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const reqId = useRef(0);
+  // The language toggle lives in the header row, so the language state is held here and passed to the form.
+  const [lang, setLang] = useEntryLang();
 
   /* ---------- Actions Menu ---------- */
 
@@ -132,12 +136,28 @@ export default function ManualEntryTab({ onOpenDashboard }: Props) {
   }
 
   return (
-    <div className="relative space-y-6 pt-4">
-      <div>
-        <h2 className="text-3xl font-semibold tracking-tight text-slate-900">Manual Entry</h2>
-        <p className="mt-1 text-md text-slate-500">
-          Encode on-site responses{summary ? ` for ${summary.office_name}` : ""}.
-        </p>
+    <div className="relative space-y-6 pt-6 max-sm:pt-2">
+      {/* Same header text format as the Dashboard tab (CSMHeader). Phones: title only, with the
+          emerald accent bar. sm and up: title and subtitle, scaled with width below lg.
+          The language toggle sits in the same row, at the right. */}
+      <div className="flex items-center justify-between gap-3 sm:items-start">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-h-11 items-center gap-2.5 sm:hidden">
+            <span className="h-8 w-1 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+            <h2 className="text-xl font-semibold leading-[1.15] tracking-tight text-slate-900">Manual Entry</h2>
+          </div>
+          <div className="hidden sm:block max-lg:[container-type:inline-size]">
+            <h2 className="whitespace-nowrap text-[min(1.875rem,5.8cqw)] font-semibold tracking-tight text-slate-900 lg:text-3xl">
+              Manual Entry
+            </h2>
+            <p className="mt-1 text-md text-slate-500">
+              Encode on-site responses{summary ? ` for ${summary.office_name}` : ""}.
+            </p>
+          </div>
+        </div>
+        <div className="shrink-0">
+          <LangToggle lang={lang} onChange={setLang} label={CONTENT[lang].languageLabel} hideLabelOnPhones />
+        </div>
       </div>
 
       {error && (
@@ -145,7 +165,7 @@ export default function ManualEntryTab({ onOpenDashboard }: Props) {
       )}
 
       {/* Form now takes the whole tab. */}
-      <EntryForm services={summary?.services ?? []} onSaved={onSaved} />
+      <EntryForm services={summary?.services ?? []} onSaved={onSaved} lang={lang} onLangChange={setLang} />
 
       {/* Actions Menu (floating cog). Insights is shown on the Dashboard tab, so it stays closed here. */}
       <DashboardOverlays

@@ -56,7 +56,35 @@ export function LogsView({
         </p>
       )}
 
-      <div className="-mx-6 overflow-x-auto px-6">
+      {/* Phones: control no. and SQD0 only. Tap a row for the full details. */}
+      <div className="sm:hidden">
+        <div className="flex justify-between border-b border-slate-200 pb-2 text-xs font-semibold text-slate-500">
+          <span>CONTROL NO.</span>
+          <span>SQD0</span>
+        </div>
+        {!error && !loading && rows.length === 0 && (
+          <p className="py-8 text-center text-sm text-slate-400">No responses in this range.</p>
+        )}
+        {rows.map((row) => (
+          <LogMobileRow
+            key={row.id}
+            row={row}
+            showOffice={showOffice}
+            flagEarlierYear={isDefaultRange}
+            open={openId === row.id}
+            onToggle={() => setOpenId((id) => (id === row.id ? null : row.id))}
+          />
+        ))}
+        {loading && (
+          <div className="space-y-3 py-3">
+            {[...Array(rows.length === 0 ? 6 : 3)].map((_, i) => (
+              <div key={i} className="h-5 w-full animate-pulse rounded bg-slate-100" />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="-mx-6 hidden overflow-x-auto px-6 sm:block">
         <table className="w-full min-w-[900px] border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
@@ -101,7 +129,7 @@ export function LogsView({
       )}
 
       {!loading && !error && rows.length > 0 && (
-        <p className="mt-4 text-[11px] text-slate-400">Click a response to see the full details.</p>
+        <p className="mt-4 text-[11px] text-slate-400"><span className="sm:hidden">Tap</span><span className="hidden sm:inline">Click</span> a response to see the full details.</p>
       )}
       {!loading && !error && isDefaultRange && hasEarlierYear && (
         <p className="mt-1 text-[11px] text-slate-400">
@@ -197,7 +225,106 @@ function LogRow({
                 }}
                 className="overflow-hidden border-b border-slate-100 bg-slate-50/70"
               >
-                <div className="space-y-5 px-5 pb-4 pt-3 text-xs">
+                <LogDetails row={row} showOffice={showOffice} earlierYear={earlierYear} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </td>
+      </tr>
+    </Fragment>
+  );
+}
+
+/* ---------- One response row (phones) ---------- */
+
+function LogMobileRow({
+  row, showOffice, flagEarlierYear, open, onToggle,
+}: {
+  row: LogRowData;
+  showOffice: boolean;
+  flagEarlierYear: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const sqd0 = row.sqd0 === "Not Applicable" ? "N/A" : row.sqd0;
+  const detailsId = `csm-log-m-${row.id}`;
+  const reduceMotion = useReducedMotion();
+  const earlierYear = flagEarlierYear && !row.transaction_date.startsWith(String(getCurrentYear()));
+
+  return (
+    <div className="border-b border-slate-100">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={detailsId}
+        className={`-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-3 text-left focus:outline-none focus-visible:bg-slate-50 ${
+          open ? "bg-slate-50" : ""
+        }`}
+      >
+        <span className="min-w-0 text-xs font-semibold tabular-nums text-slate-900">
+          {row.control_no ?? "No control no."}
+        </span>
+        <span className={`inline-block shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${sqdTone(row.sqd0)}`}>
+          {sqd0 ?? "—"}
+        </span>
+      </button>
+
+      <div id={detailsId}>
+        <AnimatePresence initial={false}>
+          {open && (
+            <motion.div
+              key="details"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{
+                height: { duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] },
+                opacity: { duration: reduceMotion ? 0 : 0.2, ease: "easeOut" },
+              }}
+              className="overflow-hidden"
+            >
+              <div className="mb-3 rounded-lg bg-slate-50/70">
+                <LogDetails row={row} showOffice={showOffice} earlierYear={earlierYear} mobile />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Details panel body (shared by the table and phone rows) ---------- */
+
+function LogDetails({
+  row, showOffice, earlierYear, mobile = false,
+}: {
+  row: LogRowData;
+  showOffice: boolean;
+  earlierYear: boolean;
+  // Phones only: also show the fields the collapsed row leaves out.
+  mobile?: boolean;
+}) {
+  return (
+                <div className={`space-y-5 pb-4 pt-3 text-xs ${mobile ? "px-3" : "px-5"}`}>
+                  {mobile && (
+                    <DetailGroup title="Response">
+                      <dl className="grid grid-cols-2 gap-x-6 gap-y-3">
+                        <div className="col-span-2">
+                          <Detail label="Service availed" value={row.service ?? "—"} />
+                        </div>
+                        <Detail label="Client type" value={row.client_type ? titleCase(row.client_type) : "—"} />
+                        <Detail label="Transaction date" value={`${fmtDate(row.transaction_date)}${earlierYear ? " (Late)" : ""}`} />
+                        {showOffice && (
+                          <div className="col-span-2">
+                            <Detail label="Office" value={row.office_name ?? "—"} />
+                          </div>
+                        )}
+                      </dl>
+                    </DetailGroup>
+                  )}
+
                   {/* Respondent */}
                   <DetailGroup title="Respondent">
                     <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-3">
@@ -247,12 +374,6 @@ function LogRow({
 
                   <p className="text-right text-[11px] text-slate-400">Created at {fmtCreatedAt(row.created_at)}</p>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </td>
-      </tr>
-    </Fragment>
   );
 }
 

@@ -39,8 +39,11 @@ export function buildFabActions(args: {
     // Currently switched off. When re-enabling, keep it current-year only:
     // ...(pastYear ? [] : [{ id: "insights", label: "Insights and Suggestions", icon: GeminiIcon, onSelect: onInsights } satisfies FabAction]),
     ...(restricted
-      ? []
-      : [{
+      ? 
+      []
+      :
+       [
+        {
           id: "ratings",
           label: view === "ranking" ? "Back to Dashboard" : "View Office Ratings",
           icon: view === "ranking" ? LayoutDashboard : Podium,

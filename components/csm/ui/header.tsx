@@ -54,7 +54,8 @@ export function CSMHeader(props: FilterBarProps) {
           Not applied at lg: a size container would collapse to 0 width inside the flex row. */}
       <div className="hidden sm:block max-lg:[container-type:inline-size]">
         <h2 className="whitespace-nowrap text-[min(1.875rem,5.8cqw)] font-semibold tracking-tight text-slate-900 lg:text-3xl">
-          Client Satisfaction Measurement
+          Dashboard
+        
         </h2>
         <p className="mt-1 text-md text-slate-500">CSM Data Analytics</p>
       </div>
@@ -659,7 +660,7 @@ function MobileFilterBar({
       <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
         <span className="h-8 w-1 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
         <h2 className="text-xl font-semibold leading-[1.15] tracking-tight text-slate-900">
-          Client Satisfaction Measurement
+          Dashboard
         </h2>
       </div>
 
