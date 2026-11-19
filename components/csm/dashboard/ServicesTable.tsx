@@ -57,6 +57,8 @@ export function ServicesCard({
   const [servicesLimit, setServicesLimit] = useState(SERVICES_PREVIEW);
   const [unavailedLimit, setUnavailedLimit] = useState(SERVICES_PREVIEW);
   const [query, setQuery] = useState("");
+  // Phones: the one service row whose Availed / Share details are open.
+  const [openRow, setOpenRow] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query);
   const q = fold(deferredQuery);
   const unavailedRef = useRef<HTMLDivElement>(null);
@@ -68,12 +70,14 @@ export function ServicesCard({
     setServicesLimit(SERVICES_PREVIEW);
     setUnavailedLimit(SERVICES_PREVIEW);
     setQuery("");
+    setOpenRow(null);
   }, [stats]);
 
   // Typing also collapses both lists back to the first page.
   useEffect(() => {
     setServicesLimit(SERVICES_PREVIEW);
     setUnavailedLimit(SERVICES_PREVIEW);
+    setOpenRow(null);
   }, [q]);
 
   // Pan to the top of the unavailed-services list when it is revealed.
@@ -160,8 +164,8 @@ export function ServicesCard({
       title="Services Availed"
       icon={ClipboardCheck}
       action={
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative w-full sm:w-auto">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -176,7 +180,7 @@ export function ServicesCard({
               placeholder="Search by service name"
               aria-label="Search by service name"
               disabled={loading}
-              className="w-58 rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:opacity-50 sm:w-86"
+              className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:opacity-50 sm:w-86"
             />
             {query && (
               <button
@@ -199,10 +203,12 @@ export function ServicesCard({
               }}
               disabled={loading}
               aria-expanded={showUnavailed}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+              className="inline-flex w-full items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 sm:w-auto sm:justify-start disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
             >
-              {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
+              <span className="inline-flex items-center gap-1.5">
+                {showUnavailed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                {showUnavailed ? "Hide unavailed services" : "Show unavailed services"}
+              </span>
               {!loading && (
                 <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600">
                   {unavailed.length}
@@ -213,7 +219,72 @@ export function ServicesCard({
         </div>
       }
     >
-      <div className="-mx-6 overflow-x-auto px-6">
+      {/* Phones: Service and Rating only. Tap a row to see Availed and Share. */}
+      <div className="sm:hidden">
+        <div className="flex justify-between border-b border-slate-200 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <span>Service</span>
+          <span>Rating</span>
+        </div>
+        {loading ? (
+          <div className="space-y-3 py-3">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className="h-5 w-full animate-pulse rounded bg-slate-100" />
+            ))}
+          </div>
+        ) : services.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-400">No service data yet</p>
+        ) : filteredServices.length === 0 ? (
+          <p className="py-8 text-center text-sm text-slate-400">
+            No availed services match &ldquo;{deferredQuery.trim()}&rdquo;
+          </p>
+        ) : (
+          visibleServices.map(({ r, pct }) => {
+            const open = openRow === r.service;
+            return (
+              <div key={r.service} title={officeTitle(r.service)} className="border-b border-slate-100">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenRow(open ? null : r.service)}
+                  className={`-mx-2 flex w-[calc(100%+1rem)] items-start justify-between gap-3 rounded-lg px-2 py-3 text-left focus:outline-none focus-visible:bg-slate-50 ${
+                    open ? "bg-slate-50" : ""
+                  }`}
+                >
+                  <span className="min-w-0 text-sm text-slate-900">{r.service}</span>
+                  <span className="shrink-0">
+                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(r.overall_rating ?? 0)}`}>
+                      {fmtPct(r.overall_rating ?? 0)}
+                    </span>
+                  </span>
+                </button>
+                {open && (
+                  <div className="mb-3 flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                    <span>
+                      Availed <span className="ml-1 font-semibold tabular-nums text-slate-900">{r.total_responses}</span>
+                    </span>
+                    <span>
+                      Share <span className="ml-1 font-semibold tabular-nums text-slate-900">{pct}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+        <div className="flex items-center justify-between border-t-2 border-slate-300 pt-3 text-sm font-semibold text-slate-900">
+          <span>
+            TOTAL
+            {!loading && <span className="ml-1.5 font-semibold tabular-nums">· {svcTotal}</span>}
+          </span>
+          {!loading && (
+            <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ring-1 ring-inset ${ratingTone(stats?.overall_satisfaction_pct ?? 0)}`}>
+              {fmtPct(stats?.overall_satisfaction_pct ?? 0)}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="-mx-6 hidden overflow-x-auto px-6 sm:block">
         <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
           <colgroup>
             <col /><col className="w-32" /><col className="w-32" /><col className="w-32" />
@@ -285,7 +356,7 @@ export function ServicesCard({
           ref={unavailedRef}
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-5 scroll-mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4"
+          className="mt-5 scroll-mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-3 sm:p-4"
         >
           <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Unavailed services ({unavailed.length})
@@ -303,7 +374,7 @@ export function ServicesCard({
                   <li
                     key={`${u.office}-${u.service}-${i}`}
                     title={u.office}
-                    className="flex items-baseline justify-between gap-4 py-2 text-sm"
+                    className="flex flex-col gap-0.5 py-2 text-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
                   >
                     <span className="text-slate-700">{u.service}</span>
                     {!officeId && <span className="shrink-0 text-xs text-slate-400">{u.office}</span>}

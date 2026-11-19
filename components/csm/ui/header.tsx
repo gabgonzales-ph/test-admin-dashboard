@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Filter,
   FileSpreadsheet,
   FileText,
   Lock,
@@ -48,12 +49,14 @@ export type FilterBarProps = {
 
 export function CSMHeader(props: FilterBarProps) {
   return (
-    <div className="flex flex-col gap-4 pt-6 lg:flex-row lg:items-start lg:justify-between">
-      <div>
-        <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+    <div className="flex flex-col gap-4 pt-6 max-sm:pt-2 lg:flex-row lg:items-start lg:justify-between">
+      {/* Below lg this wrapper is a size container so the title can scale with its width (cqw).
+          Not applied at lg: a size container would collapse to 0 width inside the flex row. */}
+      <div className="hidden sm:block max-lg:[container-type:inline-size]">
+        <h2 className="whitespace-nowrap text-[min(1.875rem,5.8cqw)] font-semibold tracking-tight text-slate-900 lg:text-3xl">
           Client Satisfaction Measurement
         </h2>
-        <p className="mt-1 text-md text-slate-500">CSM Responses Data Analytics</p>
+        <p className="mt-1 text-md text-slate-500">CSM Data Analytics</p>
       </div>
 
       <FilterBar {...props} />
@@ -377,7 +380,8 @@ function DateRangePicker({
     "rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30";
 
   return (
-    <div ref={containerRef} className="relative">
+    // min-w-0 lets this column shrink below its content width on small screens
+    <div ref={containerRef} className="relative min-w-0">
       <div className="flex items-center gap-1.5">
         <button
           ref={buttonRef}
@@ -387,7 +391,8 @@ function DateRangePicker({
           aria-expanded={open}
           aria-controls={open ? dialogId : undefined}
           onClick={() => (open ? closePicker(false) : openPicker())}
-          className="flex min-w-[15rem] items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+          // On mobile: flex-1 so it fills the available width; on sm+ restore the fixed min-width
+          className="flex flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-sm text-slate-700 hover:bg-slate-50 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 sm:min-w-[15rem] sm:flex-none"
         >
           <CalendarDays className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
           <span className="truncate">{label}</span>
@@ -398,10 +403,11 @@ function DateRangePicker({
             type="button"
             onClick={() => onChange({ year, from: wholeFrom, to: wholeTo })}
             title="Back to the whole year"
+            // Icon-only on mobile to save space; label reappears at sm+
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/30"
           >
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-            Reset
+            <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Reset</span>
           </button>
         )}
       </div>
@@ -411,7 +417,8 @@ function DateRangePicker({
           id={dialogId}
           role="dialog"
           aria-label="Choose dates"
-          className="absolute left-0 z-20 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
+          // max-w clamps the popover to the viewport on very narrow screens
+          className="absolute left-0 z-20 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
         >
           <div className="mb-2 flex items-center justify-between gap-1">
             <button type="button" className={navBtn} disabled={!canPrev}
@@ -456,7 +463,8 @@ function DateRangePicker({
                   aria-label={fmtDate(d)}
                   aria-pressed={endpoint}
                   onClick={() => pick(d)}
-                  className={`mx-auto h-8 w-8 rounded-full text-xs tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${
+                  // h-9 w-9 on mobile for a larger touch target; sm+ keeps the original h-8 w-8
+                  className={`mx-auto h-9 w-9 rounded-full text-xs tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 sm:h-8 sm:w-8 ${
                     future
                       ? "cursor-not-allowed text-slate-300"
                       : endpoint
@@ -515,7 +523,18 @@ function DateRangePicker({
 
 /* ---------- Filter bar ---------- */
 
-export function FilterBar({
+export function FilterBar(props: FilterBarProps) {
+  return (
+    <>
+      <DesktopFilterBar {...props} />
+      <MobileFilterBar {...props} />
+    </>
+  );
+}
+
+/* ---------- Filter bar: sm and up ---------- */
+
+function DesktopFilterBar({
   offices,
   officeId,
   setOfficeId,
@@ -536,7 +555,7 @@ export function FilterBar({
   const dateLabelId = useId();
 
   return (
-    <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+    <div className="hidden flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:flex">
       {!hideOffice && (
         <div className="flex flex-col gap-1">
           <label id={officeLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
@@ -552,7 +571,7 @@ export function FilterBar({
         </div>
       )}
 
-      <div className="flex flex-col gap-1">
+      <div className="flex min-w-0 flex-col gap-1">
         <span id={dateLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
           Date
         </span>
@@ -577,6 +596,155 @@ export function FilterBar({
   );
 }
 
+/* ---------- Filter bar: phones ---------- */
+
+// Two round icon buttons at the top right: Filter (opens a panel with Office and Date) and
+// Download (the export menu). Filter changes apply immediately; the panel closes on a tap outside,
+// Escape, or Done.
+function MobileFilterBar({
+  offices,
+  officeId,
+  setOfficeId,
+  dateFrom,
+  dateTo,
+  onRangeChange,
+  onExport,
+  exporting,
+  thisYear,
+  year,
+  years,
+  exportDisabled,
+  exportDisabledReason,
+  hideOffice = false,
+  lockOffice = false,
+}: FilterBarProps) {
+  const panelId = useId();
+  const officeLabelId = useId();
+  const dateLabelId = useId();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+
+  // Dot on the Filter button when something other than the default view is selected.
+  const filtered =
+    (!hideOffice && !lockOffice && officeId !== "") ||
+    year !== thisYear ||
+    dateFrom !== `${year}-01-01` ||
+    dateTo !== `${year}-12-31`;
+
+  const close = useCallback((returnFocus: boolean) => {
+    setOpen(false);
+    if (returnFocus) buttonRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (rowRef.current && !rowRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close(true);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, close]);
+
+  return (
+    <div ref={rowRef} className="relative flex items-center justify-between gap-3 sm:hidden">
+      {/* Title, top-left: plain text with a slim emerald accent bar; wraps to two lines beside the buttons. */}
+      <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
+        <span className="h-8 w-1 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+        <h2 className="text-xl font-semibold leading-[1.15] tracking-tight text-slate-900">
+          Client Satisfaction Measurement
+        </h2>
+      </div>
+
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Filters"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border shadow-sm shadow-slate-900/5 transition active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 ${
+          open
+            ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        }`}
+      >
+        <Filter className="h-5 w-5" aria-hidden="true" />
+        {filtered && (
+          <span
+            className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
+            aria-hidden="true"
+          />
+        )}
+        {filtered && <span className="sr-only">Filters applied</span>}
+      </button>
+
+      <ExportMenu
+        compact
+        onExport={onExport}
+        exporting={exporting}
+        dataExportDisabled={exportDisabled}
+        dataExportDisabledReason={exportDisabledReason}
+      />
+
+      {open && (
+        <div
+          id={panelId}
+          role="dialog"
+          aria-label="Filters"
+          className="absolute right-0 top-full z-30 mt-2 flex w-full max-w-sm flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-lg"
+        >
+          {!hideOffice && (
+            <div className="flex flex-col gap-1">
+              <label id={officeLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                Office
+              </label>
+              <OfficeCombobox
+                labelId={officeLabelId}
+                offices={offices}
+                officeId={officeId}
+                setOfficeId={setOfficeId}
+                locked={lockOffice}
+              />
+            </div>
+          )}
+
+          <div className="flex min-w-0 flex-col gap-1">
+            <span id={dateLabelId} className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              Date
+            </span>
+            <DateRangePicker
+              labelId={dateLabelId}
+              dateFrom={dateFrom}
+              dateTo={dateTo}
+              onChange={onRangeChange}
+              year={year}
+              years={years}
+              currentYear={thisYear}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => close(true)}
+            className="rounded-lg bg-emerald-600 py-2 text-sm font-medium text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+          >
+            Done
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ---------- Export dropdown ---------- */
 
 const EXPORT_OPTIONS: { action: ExportFormat; label: string; icon: LucideIcon }[] = [
@@ -585,8 +753,10 @@ const EXPORT_OPTIONS: { action: ExportFormat; label: string; icon: LucideIcon }[
 ];
 
 function ExportMenu({
-  onExport, exporting, dataExportDisabled, dataExportDisabledReason,
+  onExport, exporting, dataExportDisabled, dataExportDisabledReason, compact = false,
 }: {
+  // Phones: a round icon-only button (no text).
+  compact?: boolean;
   onExport: (format: ExportFormat) => void;
   exporting: boolean;
   dataExportDisabled: boolean;
@@ -673,7 +843,8 @@ function ExportMenu({
   };
 
   return (
-    <div ref={containerRef} className="relative mt-5 self-center">
+    // Compact: sits in the phone button row. Otherwise nudged down to line up with the inputs.
+    <div ref={containerRef} className={compact ? "relative shrink-0" : "relative mt-5 self-center"}>
       <button
         ref={buttonRef}
         type="button"
@@ -683,14 +854,13 @@ function ExportMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+        aria-label={compact ? (exporting ? "Generating export" : "Export") : undefined}
+        className={`flex items-center justify-center gap-1.5 bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${
+          compact ? "h-11 w-11 rounded-full shadow-sm shadow-emerald-900/20 transition active:scale-95" : "rounded-lg px-3 py-1.5"
+        }`}
       >
-        <Download className="h-3.5 w-3.5" />
-        {exporting ? "Generating…" : "Export"}
-        <ChevronDown
-          className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
-          aria-hidden="true"
-        />
+        <Download className={compact ? "h-5 w-5" : "h-3.5 w-3.5"} aria-hidden="true" />
+        {!compact && (exporting ? "Generating…" : "Export")}
       </button>
 
       {open && (
@@ -849,7 +1019,8 @@ function OfficeCombobox({
   };
 
   return (
-    <div ref={containerRef} className="relative w-80">
+    // w-full on mobile so it fills the col-span-2 row; sm+ restores the fixed w-80
+    <div ref={containerRef} className="relative w-full sm:w-80">
       <div className="relative">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
         <input
@@ -874,7 +1045,8 @@ function OfficeCombobox({
             setActiveIndex(-1);
           }}
           onKeyDown={handleKeyDown}
-          className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-sm focus:outline-none ${
+          // text-base prevents iOS Safari auto-zoom on focus; sm+ scales back to text-sm
+          className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-sm focus:outline-none sm:text-sm ${
             locked
               ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500"
               : "cursor-text border-slate-200 bg-white text-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30"

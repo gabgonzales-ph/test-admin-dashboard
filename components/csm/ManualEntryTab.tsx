@@ -136,7 +136,7 @@ export default function ManualEntryTab({ onOpenDashboard }: Props) {
       <div>
         <h2 className="text-3xl font-semibold tracking-tight text-slate-900">Manual Entry</h2>
         <p className="mt-1 text-md text-slate-500">
-          Encode written responses{summary ? ` for ${summary.office_name}` : ""}.
+          Encode on-site responses{summary ? ` for ${summary.office_name}` : ""}.
         </p>
       </div>
 

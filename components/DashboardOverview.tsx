@@ -458,7 +458,7 @@ export default function DashboardOverview({ setActiveSection, openCsmEntry }: Da
                 className="w-full p-4 bg-white border-2 border-green-500 hover:bg-green-50 text-green-600 rounded-lg font-semibold transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <PenLine className="w-5 h-5" />
-                Encode Written CSM Response
+                Encode On-site CSM Responses
               </button>
             )}
           </div>
