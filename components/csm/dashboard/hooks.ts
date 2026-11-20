@@ -5,23 +5,31 @@ import type {
   CSMStats, LogCursor, LogRowData, Office, RankingRow,
 } from "../shared";
 import type { CsmScope } from "./types";
+import { memoFetch, useCsmDataVersion } from "@/lib/csm/csmData";
 
 /* ---------- Scope: who am I in CSM terms ---------- */
+// Cached for the session and shared by every caller. Scope is per user, so call
+// clearMemo() (lib/csm/csmData) when the user logs out.
 
 export function useCsmScope() {
   const [scope, setScope] = useState<CsmScope | null>(null);
   const [scopeError, setScopeError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/csm-response/scope")
-      .then(async (res) => {
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(json?.error?.message ?? json?.message ?? "Couldn't load your CSM access.");
-        }
-        setScope(json.data as CsmScope);
-      })
-      .catch((e) => setScopeError(e instanceof Error ? e.message : "Couldn't load your CSM access."));
+    let off = false;
+    memoFetch("csm:scope", async () => {
+      const res = await fetch("/api/csm-response/scope");
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(json?.error?.message ?? json?.message ?? "Couldn't load your CSM access.");
+      }
+      return json.data as CsmScope;
+    })
+      .then((d) => { if (!off) setScope(d); })
+      .catch((e) => {
+        if (!off) setScopeError(e instanceof Error ? e.message : "Couldn't load your CSM access.");
+      });
+    return () => { off = true; };
   }, []);
 
   return { scope, scopeError, restricted: scope?.restricted ?? false };
@@ -33,10 +41,15 @@ export function useOffices() {
   const [offices, setOffices] = useState<Office[]>([]);
 
   useEffect(() => {
-    fetch("/api/offices")
-      .then((r) => r.json())
-      .then((res) => setOffices(res.data ?? []))
-      .catch(() => setOffices([]));
+    let off = false;
+    memoFetch("csm:offices", () =>
+      fetch("/api/offices")
+        .then((r) => r.json())
+        .then((res) => (res.data ?? []) as Office[]),
+    )
+      .then((d) => { if (!off) setOffices(d); })
+      .catch(() => { if (!off) setOffices([]); });
+    return () => { off = true; };
   }, []);
 
   return offices;
@@ -46,16 +59,22 @@ export function useOffices() {
 
 export function useYears(thisYear: number) {
   const [years, setYears] = useState<number[]>([thisYear]);
+  const dataVersion = useCsmDataVersion();
 
   useEffect(() => {
-    fetch("/api/csm-response/years")
-      .then((r) => r.json())
-      .then((res) => {
-        const list: number[] = (res.data ?? []).map(Number).filter(Number.isFinite);
-        setYears(Array.from(new Set([thisYear, ...list])).sort((a, b) => b - a));
+    let off = false;
+    memoFetch("csm:years", () =>
+      fetch("/api/csm-response/years")
+        .then((r) => r.json())
+        .then((res) => (res.data ?? []) as unknown[]),
+    )
+      .then((raw) => {
+        const list = raw.map(Number).filter(Number.isFinite);
+        if (!off) setYears(Array.from(new Set([thisYear, ...list])).sort((a, b) => b - a));
       })
-      .catch(() => setYears([thisYear]));
-  }, [thisYear]);
+      .catch(() => { if (!off) setYears([thisYear]); });
+    return () => { off = true; };
+  }, [thisYear, dataVersion]);
 
   return years;
 }
@@ -69,6 +88,7 @@ export function useCsmStats(args: {
   dateTo: string;
 }) {
   const { scope, officeId, dateFrom, dateTo } = args;
+  const dataVersion = useCsmDataVersion(); // bumps after a Manual Entry is saved
   const [stats, setStats] = useState<CSMStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -100,7 +120,7 @@ export function useCsmStats(args: {
     })();
 
     return () => { cancelled = true; };
-  }, [scope, officeId, dateFrom, dateTo]);
+  }, [scope, officeId, dateFrom, dateTo, dataVersion]);
 
   return { stats, loading, error };
 }
@@ -109,6 +129,7 @@ export function useCsmStats(args: {
 
 export function useRanking(args: { enabled: boolean; dateFrom: string; dateTo: string }) {
   const { enabled, dateFrom, dateTo } = args;
+  const dataVersion = useCsmDataVersion();
   const [ranking, setRanking] = useState<RankingRow[]>([]);
   const [rankingLoading, setRankingLoading] = useState(false);
   const [rankingError, setRankingError] = useState(false);
@@ -148,7 +169,7 @@ export function useRanking(args: { enabled: boolean; dateFrom: string; dateTo: s
       });
 
     return () => { cancelled = true; };
-  }, [enabled, dateFrom, dateTo]);
+  }, [enabled, dateFrom, dateTo, dataVersion]);
 
   return { ranking, rankingLoading, rankingError };
 }
@@ -157,6 +178,7 @@ export function useRanking(args: { enabled: boolean; dateFrom: string; dateTo: s
 
 export function useLogs(args: { active: boolean; officeId: string; dateFrom: string; dateTo: string }) {
   const { active, officeId, dateFrom, dateTo } = args;
+  const dataVersion = useCsmDataVersion();
   const [logs, setLogs] = useState<LogRowData[]>([]);
   const [cursor, setCursor] = useState<LogCursor | null>(null);
   const [loading, setLoading] = useState(false);
@@ -187,7 +209,9 @@ export function useLogs(args: { active: boolean; officeId: string; dateFrom: str
         setLoading(false);
       }
     },
-    [officeId, dateFrom, dateTo],
+    // dataVersion: a saved Manual Entry must reload the first page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [officeId, dateFrom, dateTo, dataVersion],
   );
 
   useEffect(() => {

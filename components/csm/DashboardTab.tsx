@@ -25,7 +25,10 @@ import { fmtDate, getCurrentYear } from "./shared";
 
 export default function DashboardTab({
   initialTarget,
+  active = true,
 }: {
+  // False while the tab is hidden (CSMSection keeps it mounted), so its floating menu is not shown.
+  active?: boolean;
   // Set when the user came from the Manual Entry Actions Menu. Read once on mount.
   initialTarget?: "insights" | "ranking" | "logs";
 }) {
@@ -224,6 +227,7 @@ export default function DashboardTab({
       <DashboardOverlays
         fabActions={fabActions}
         fabRef={fabRef}
+        fabVisible={active}
         showInsights={showInsights}
         pastYear={isPastYear}
         officeId={officeId}

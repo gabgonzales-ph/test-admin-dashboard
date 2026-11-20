@@ -33,12 +33,14 @@ export type DashboardTarget = "insights" | "ranking" | "logs";
 type Props = {
   // Switches CSMSection to the Dashboard tab and opens the chosen view.
   onOpenDashboard?: (target: DashboardTarget) => void;
+  // False while the tab is hidden (CSMSection keeps it mounted), so its floating menu is not shown.
+  active?: boolean;
 };
 
 const currentYearManila = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date());
 
-export default function ManualEntryTab({ onOpenDashboard }: Props) {
+export default function ManualEntryTab({ onOpenDashboard, active = true }: Props) {
   // const [period, setPeriod] = useState<string>("all"); // "all" or "01".."12"
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -171,6 +173,7 @@ export default function ManualEntryTab({ onOpenDashboard }: Props) {
       <DashboardOverlays
         fabActions={fabActions}
         fabRef={fabRef}
+        fabVisible={active}
         showInsights={false}
         pastYear={false}
         officeId={officeId}

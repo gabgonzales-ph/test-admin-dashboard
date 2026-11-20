@@ -29,7 +29,8 @@ export function StatCard({
   // shared with its sibling cards (see LegendPanel). From sm up the hover tooltip works as before.
   sharedLegend?: { open: boolean; onToggle: () => void; panelId: string };
   // Controlled tooltip (so the parent can keep only one open at a time). While `tipOpen` is
-  // defined the tooltip follows it on focus/tap, and hover only applies on devices that hover.
+  // defined the tooltip follows it on tap below sm; from sm up it opens on hover (or keyboard focus only),
+  // so clicking a card with a mouse doesn't pin it open.
   // Leave all three undefined to keep the old behavior (hover or focus on the card).
   tipOpen?: boolean;
   onTipOpen?: () => void;
@@ -66,8 +67,8 @@ export function StatCard({
   const row = compactRow;
   const controlled = tipOpen !== undefined;
   const tipShow = controlled
-    ? `${tipOpen ? "translate-y-0 opacity-100" : ""} [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`
-    : "group-hover:translate-y-0 group-hover:opacity-100 group-focus:translate-y-0 group-focus:opacity-100";
+    ? `${tipOpen ? "max-sm:translate-y-0 max-sm:opacity-100" : ""} [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100 sm:group-focus-visible:translate-y-0 sm:group-focus-visible:opacity-100`
+    : "group-hover:translate-y-0 group-hover:opacity-100 max-sm:group-focus:translate-y-0 max-sm:group-focus:opacity-100 sm:group-focus-visible:translate-y-0 sm:group-focus-visible:opacity-100";
 
   return (
     <motion.div
@@ -335,7 +336,7 @@ export function CCStatCard({
 
             <div
               role="tooltip"
-              className="pointer-events-none absolute left-3 right-3 top-full z-30 mt-1 translate-y-1 rounded-xl border border-slate-200 bg-white p-3.5 opacity-0 shadow-lg transition-all duration-150 group-hover/row:translate-y-0 group-hover/row:opacity-100 group-focus/row:translate-y-0 group-focus/row:opacity-100"
+              className="pointer-events-none absolute left-3 right-3 top-full z-30 mt-1 translate-y-1 rounded-xl border border-slate-200 bg-white p-3.5 opacity-0 shadow-lg transition-all duration-150 group-hover/row:translate-y-0 group-hover/row:opacity-100 max-sm:group-focus/row:translate-y-0 max-sm:group-focus/row:opacity-100 sm:group-focus-visible/row:translate-y-0 sm:group-focus-visible/row:opacity-100"
             >
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                 {item.tooltipTitle}

@@ -12,8 +12,10 @@ import type { Office } from "../shared";
 // Insights covers the current year only, so the panel never opens for a past year.
 export function DashboardOverlays({
   fabActions, fabRef, showInsights, pastYear, officeId, dateFrom, dateTo, scopeLabel, onCloseInsights,
-  showQr, offices, onCloseQr,
+  showQr, offices, onCloseQr, fabVisible = true,
 }: {
+  // The menu is portaled to <body>, so a hidden tab panel does not hide it. Only the active tab shows its menu.
+  fabVisible?: boolean;
   fabActions: FabAction[];
   fabRef: RefObject<HTMLButtonElement | null>;
   showInsights: boolean;
@@ -29,7 +31,7 @@ export function DashboardOverlays({
 }) {
   return (
     <>
-      {typeof document !== "undefined" &&
+      {fabVisible && typeof document !== "undefined" &&
         createPortal(<ActionsFab actions={fabActions} buttonRef={fabRef} />, document.body)}
 
       {typeof document !== "undefined" &&

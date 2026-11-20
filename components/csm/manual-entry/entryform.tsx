@@ -9,6 +9,7 @@ import {
 } from "./content";
 import { useEntryLang } from "./useEntryLang";
 import { isValidContactNo, isValidEmail, sanitizeContactNo } from "@/lib/csm/csmContact";
+import { bumpCsmData } from "@/lib/csm/csmData";
 import type { ClientType, FieldError, FormState, PsgcOption, Sex } from "./types";
 
 const SQD_KEYS = ["sqd0","sqd1","sqd2","sqd3","sqd4","sqd5","sqd6","sqd7","sqd8"] as const;
@@ -194,6 +195,7 @@ export function EntryForm({
       scrollAfterViewChange.current = true;
       setView("edit");
       setFieldError(null);
+      bumpCsmData(); // Dashboard stats, ranking, logs and years refetch
       onSaved(controlNo);
       // Focus the first field for the next paper form.
       requestAnimationFrame(() => fieldRefs.current.clientType?.querySelector<HTMLElement>("button")?.focus());
