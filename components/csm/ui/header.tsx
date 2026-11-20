@@ -57,7 +57,7 @@ export function CSMHeader(props: FilterBarProps) {
           Dashboard
         
         </h2>
-        <p className="mt-1 text-md text-slate-500">CSM Data Analytics</p>
+        <p className="mt-1 text-md text-slate-500">Data Analytics for Client Satisfaction Measurement</p>
       </div>
 
       <FilterBar {...props} />
