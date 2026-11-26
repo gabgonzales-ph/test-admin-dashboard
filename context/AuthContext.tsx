@@ -167,6 +167,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [user],
   )
 
+  // ── Absolute session expiry ────────────────────────────────────────────────
+  // Window-focus session refetch is disabled, so enforce the server-side
+  // expiry (expiresAt) on the client. Assumes the server does not extend the
+  // session (session.updateAge >= expiresIn); if sliding sessions are enabled,
+  // rely on the 401 handling in hooks/apiRequest.ts instead.
+
+  const expiresAt = session?.session?.expiresAt
+
+  useEffect(() => {
+    if (!user || !expiresAt) return
+
+    const msLeft = new Date(expiresAt).getTime() - Date.now()
+    // setTimeout overflows past ~24.8 days; sessions here are far shorter.
+    const timer = setTimeout(
+      () => logout('absolute_timeout'),
+      Math.min(Math.max(msLeft, 0), 2_147_483_647),
+    )
+
+    // Timers are throttled/paused while the machine sleeps, so also check
+    // when the tab becomes visible again (a local clock check, no network).
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= new Date(expiresAt).getTime()) {
+        logout('absolute_timeout')
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [user, expiresAt, logout])
+
   // ── Idle timeout ───────────────────────────────────────────────────────────
   // Logs out after 30 minutes of no interaction.
 

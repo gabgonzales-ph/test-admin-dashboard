@@ -21,6 +21,9 @@ import ChatbotSection from "@/components/ChatbotSection";
 import FormsSection from "@/components/FormsSection";
 import CSMSection from "@/components/CSMSection";
 
+// Viewport width (px) from which the sidebar is permanently visible.
+const DESKTOP_MIN_WIDTH = 1460;
+
 // Sidebar section id -> required permission, in sidebar order.
 const SECTION_PERMISSIONS: { id: string; key: SectionKey }[] = [
   { id: "dashboard",     key: "dashboard" },
@@ -43,6 +46,8 @@ export default function App() {
   const [csmInitialTab, setCsmInitialTab] = useState<"report" | "entry">("report");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  // true only when viewport >= DESKTOP_MIN_WIDTH (fixed sidebar). Below it: drawer.
+  const [isDesktop, setIsDesktop] = useState(false);
 
   // Ensures the client's first render matches the server's render exactly.
   // useSession() can resolve isLoading synchronously on the client before
@@ -57,6 +62,19 @@ export default function App() {
       router.push('/login');
     }
   }, [isLoading, isAuthenticated, router]);
+
+  // Track the viewport width. Below DESKTOP_MIN_WIDTH the sidebar is a drawer;
+  // crossing into desktop range also closes any open drawer.
+  useEffect(() => {
+    const mq = window.matchMedia(`(min-width: ${DESKTOP_MIN_WIDTH}px)`);
+    const sync = () => {
+      setIsDesktop(mq.matches);
+      if (mq.matches) setSidebarOpen(false);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   // If the active section is not allowed (e.g. no Dashboard permission),
   // move to the first section the user can open.
@@ -129,26 +147,29 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-emerald-50">
       {/* Desktop Sidebar */}
-      <div className="hidden lg:block">
+      {isDesktop && (
+      <div>
         <Sidebar
           activeSection={activeSection}
           setActiveSection={handleSidebarSelect}
           sidebarOpen={true}
+          isDesktop
           setSidebarOpen={setSidebarOpen}
           onLogout={handleLogout}
         />
       </div>
+      )}
 
       {/* Mobile Sidebar */}
       <AnimatePresence>
-        {sidebarOpen && (
+        {!isDesktop && sidebarOpen && (
           <>
             <motion.div
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/50 z-40 lg:hidden backdrop-blur-sm"
+              className="fixed inset-0 bg-black/50 z-40 backdrop-blur-sm"
               onClick={() => setSidebarOpen(false)}
             />
-            <div className="lg:hidden">
+            <div>
               <Sidebar
                 activeSection={activeSection}
                 setActiveSection={handleSidebarSelect}
@@ -162,7 +183,7 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
       </AnimatePresence>
 
       {/* Main Content */}
-      <div className="lg:ml-80">
+      <div className={isDesktop ? "ml-80" : ""}>
         <div className="min-h-screen">
           <div className="sticky top-0 z-30 bg-gradient-to-br from-gray-50 via-white to-emerald-50">
             <div className="p-4">
@@ -171,6 +192,7 @@ case "activity-logs": return <ActivityLogsSection userRole={user?.role} />;
   userName={user?.username}
   userRole={user?.role}
 isTwoFactorEnabled={user?.twoFactorEnabled ?? false}
+                  isDesktop={isDesktop}
               />
             </div>
           </div>

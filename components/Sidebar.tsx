@@ -29,6 +29,7 @@ interface SidebarProps {
   sidebarOpen: boolean;
   setSidebarOpen: (open: boolean) => void;
   onLogout: () => void;
+  isDesktop?: boolean;
 }
 
 interface NavigationItem {
@@ -44,6 +45,7 @@ export default function Sidebar({
   sidebarOpen,
   setSidebarOpen,
   onLogout,
+  isDesktop = false,
 }: SidebarProps) {
   const [imageError, setImageError] = React.useState(false);
   const { hasPermission } = useAuth();
@@ -84,7 +86,6 @@ export default function Sidebar({
         shadow-2xl
         transform transition-transform duration-300 ease-in-out
         ${sidebarOpen ? 'translate-x-0' : '-translate-x-[calc(100%+2rem)]'}
-        lg:translate-x-0
         flex flex-col
         rounded-2xl
       `}
@@ -110,12 +111,15 @@ export default function Sidebar({
             <p className="text-xs text-gray-500">Content Management</p>
           </div>
         </div>
-        <button
-          onClick={() => setSidebarOpen(false)}
-          className="lg:hidden text-gray-500 hover:text-gray-700 transition-colors"
-        >
-          <X size={24} />
-        </button>
+        {!isDesktop && (
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="text-gray-500 hover:text-gray-700 transition-colors"
+            aria-label="Close menu"
+          >
+            <X size={24} />
+          </button>
+        )}
       </div>
 
       {/* Navigation */}

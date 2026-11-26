@@ -13,6 +13,7 @@ interface NavbarProps {
   userName?: string;
   userRole?: UserRole;
   isTwoFactorEnabled?: boolean;
+  isDesktop?: boolean;
 }
 
 type TotpStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -27,6 +28,7 @@ export default function Navbar({
   userName = "User",
   userRole = "staff",
   isTwoFactorEnabled = false,
+  isDesktop = false,
 }: NavbarProps) {
   const [currentTime, setCurrentTime]     = useState(new Date());
   const [dropdownOpen, setDropdownOpen]   = useState(false);
@@ -206,13 +208,15 @@ export default function Navbar({
 
         {/* Left */}
         <div className="flex items-center space-x-4 flex-1">
+          {!isDesktop && (
           <button
             onClick={() => setSidebarOpen(true)}
-            className="lg:hidden text-gray-600 hover:text-emerald-600 p-2 hover:bg-emerald-50 rounded-lg transition-colors"
+            className="text-gray-600 hover:text-emerald-600 p-2 hover:bg-emerald-50 rounded-lg transition-colors"
             aria-label="Open menu"
           >
             <Menu size={24} />
           </button>
+          )}
 
           <div className="hidden md:flex items-center space-x-6">
             <div className="flex items-center space-x-2 text-gray-600">
