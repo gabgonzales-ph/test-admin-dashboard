@@ -10,9 +10,8 @@ import { categoryRoutes } from '@/backend/routes/categories'
 import { articleRoutes } from '@/backend/routes/articles'
 import { mediaRoutes } from '@/backend/routes/media'
 import { bannerRoutes } from '@/backend/routes/banners'
-import { documentRoutes } from '@/backend/routes/documents'
 import { transparencyRoutes } from '@/backend/routes/transparency'
-import { notificationRoutes } from '@/backend/routes/notifications'
+
 import { auditLogRoutes } from './routes/auditLogs'
 import { publicationRoutes } from '@/backend/routes/publications'
 import { chatRoutes } from '@/backend/routes/chat'
@@ -142,12 +141,10 @@ export const app = new Elysia()
       .use(userRoutes)
       .use(categoryRoutes)
       .use(articleRoutes)
-      .use(documentRoutes)
       .use(mediaRoutes)
       .use(bannerRoutes)
       .use(transparencyRoutes)
       .use(publicationRoutes)
-      .use(notificationRoutes)
       .use(auditLogRoutes)
       .use(chatRoutes)
       .use(formsRoutes)

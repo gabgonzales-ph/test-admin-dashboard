@@ -2,17 +2,8 @@ import { useCallback } from 'react';
 import useApi from './useApi';
 import { apiRequest } from './apiRequest';
 
-export type UpdateMediaData = Partial<{
-  file_path: string;
-  media_type: 'image' | 'video' | 'audio';
-  caption: string | null;
-  related_article_id: number | null;
-  related_event_id: number | null;
-  related_banner_id: number | null;
-  related_official_id: number | null;
-  related_seal_id: number | null;
-  order_index: number;
-}>;
+// The admin UI only creates media rows (BannerSection, NewsSection).
+// Update and delete hooks were removed together with their API routes.
 
 export function useGetMedia() {
   const apiFunction = useCallback(async (params?: {
@@ -58,35 +49,6 @@ export function useCreateMedia() {
     return apiRequest('/media', {
       method: 'POST',
       body: JSON.stringify(mediaData),
-    });
-  }, []);
-  return useApi(apiFunction);
-}
-
-export function useUpdateMedia() {
-  const apiFunction = useCallback(async (mediaId: number, mediaData: UpdateMediaData) => {
-    return apiRequest(`/media/${mediaId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(mediaData),
-    });
-  }, []);
-  return useApi(apiFunction);
-}
-
-export function useDeleteMedia() {
-  const apiFunction = useCallback(async (mediaId: number) => {
-    return apiRequest(`/media/${mediaId}`, {
-      method: 'DELETE',
-    });
-  }, []);
-  return useApi(apiFunction);
-}
-
-export function useBulkDeleteMedia() {
-  const apiFunction = useCallback(async (mediaIds: number[]) => {
-    return apiRequest('/media/bulk', {
-      method: 'DELETE',
-      body: JSON.stringify({ media_ids: mediaIds }),
     });
   }, []);
   return useApi(apiFunction);

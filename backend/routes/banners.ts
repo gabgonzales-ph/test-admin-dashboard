@@ -13,6 +13,31 @@ import {
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
 
+const MEDIA_BUCKET = 'media'
+
+/**
+ * Extracts the storage object key (e.g. "banners/ab12cd34/summer-sale.webp")
+ * from a Supabase public URL such as
+ * https://<ref>.supabase.co/storage/v1/object/public/media/banners/ab12cd34/summer-sale.webp
+ *
+ * The key must NOT include the bucket name, because it is passed to
+ * storage.from(bucket).remove([...]). Returns null if the URL isn't a public
+ * URL for the given bucket.
+ */
+function getStorageKeyFromPublicUrl(fileUrl: string, bucket: string): string | null {
+  try {
+    const { pathname } = new URL(fileUrl)
+    const marker = `/object/public/${bucket}/`
+    const idx = pathname.indexOf(marker)
+    if (idx === -1) return null
+
+    const key = decodeURIComponent(pathname.slice(idx + marker.length))
+    return key || null
+  } catch {
+    return null
+  }
+}
+
 export const bannerRoutes = new Elysia({ prefix: '/banners' })
   .use(errorHandler)
 
@@ -348,15 +373,18 @@ export const bannerRoutes = new Elysia({ prefix: '/banners' })
         .single()
 
       if (media?.file_path) {
-        try {
-          const url = new URL(media.file_path)
-          const pathToDelete = decodeURIComponent(url.pathname.substring(url.pathname.indexOf('media/')))
+        const storageKey = getStorageKeyFromPublicUrl(media.file_path, MEDIA_BUCKET)
 
-          if (pathToDelete) {
-            await authenticatedSupabase.storage.from('media').remove([pathToDelete])
+        if (storageKey) {
+          const { error: removeError } = await authenticatedSupabase.storage
+            .from(MEDIA_BUCKET)
+            .remove([storageKey])
+
+          if (removeError) {
+            console.error('Failed to remove banner image from storage:', storageKey, removeError)
           }
-        } catch (e) {
-          console.error('Could not parse URL or delete from storage:', e)
+        } else {
+          console.error('Could not derive storage key from file_path:', media.file_path)
         }
 
         await authenticatedSupabase

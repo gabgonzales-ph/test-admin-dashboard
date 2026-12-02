@@ -5,6 +5,45 @@ import { auditHelpers } from '@/backend/middleware/audit'
 import { authenticatedSupabase } from '../config/database'
 import { AppError } from '@/backend/middleware/error'
 import type { SectionKey } from '@/backend/schemas/users'
+import { convertToWebp } from '@/backend/utils/imageConversion'
+
+// Master switch for image conversion (banners + articles).
+//   true  (default): images are converted to WebP (1600px max width, quality 80).
+//   false: files are uploaded exactly as received (original bytes, content type
+//          and extension), with no conversion and no size cap beyond the 5MB limit.
+const IMAGE_CONVERSION_ENABLED = true
+
+// Max size of the converted WebP. Uploads that can't fit are rejected with a
+// clear message. Raise these if legitimate images get rejected too often.
+// Only applies when IMAGE_CONVERSION_ENABLED is true.
+const BANNER_MAX_BYTES = 300 * 1024
+const ARTICLE_MAX_BYTES = 500 * 1024
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+}
+
+/**
+ * Returns the bytes, content type and extension to store for an uploaded image.
+ * Conversion on: WebP output. Conversion off: the original file, untouched.
+ */
+async function prepareImage(file: File, maxBytes: number) {
+  const input = Buffer.from(await file.arrayBuffer())
+
+  if (IMAGE_CONVERSION_ENABLED) {
+    const { buffer, sizeBytes } = await convertToWebp(input, file.type, { maxBytes })
+    return { buffer, sizeBytes, contentType: 'image/webp', ext: 'webp' }
+  }
+
+  const rawExt = file.name.split('.').pop()?.toLowerCase() ?? ''
+  const ext = /^[a-z0-9]{1,5}$/.test(rawExt) ? rawExt : (MIME_TO_EXT[file.type] ?? 'img')
+  return { buffer: input, sizeBytes: input.length, contentType: file.type, ext }
+}
 
 export const uploadRoutes = new Elysia({ prefix: '/upload' })
   .use(authMiddleware)
@@ -22,20 +61,18 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
 
       try {
+        // Converts to WebP when IMAGE_CONVERSION_ENABLED, otherwise passes the file through as-is.
+        const { buffer, sizeBytes, contentType, ext } = await prepareImage(file, BANNER_MAX_BYTES)
+
         const timestamp = Date.now()
         const randomString = Math.random().toString(36).substring(2, 15)
-        // Keep the original extension/mimetype — no conversion.
-        const fileExt = file.name.split('.').pop()
-        const fileName = `banner-${timestamp}-${randomString}.${fileExt}`
+        const fileName = `banner-${timestamp}-${randomString}.${ext}`
         const filePath = `banners/${fileName}`
-
-        const arrayBuffer = await file.arrayBuffer()
-        const buffer = Buffer.from(arrayBuffer)
 
         const { data, error } = await authenticatedSupabase.storage
           .from('media')
           .upload(filePath, buffer, {
-            contentType: file.type,
+            contentType,
             cacheControl: '31536000',
             upsert: false,
           })
@@ -54,6 +91,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
           file_path: data.path,
           originalSizeBytes: file.size,
+          convertedSizeBytes: sizeBytes,
         })
 
         return successResponse(
@@ -80,19 +118,17 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
 
       try {
+        const { buffer, sizeBytes, contentType, ext } = await prepareImage(file, ARTICLE_MAX_BYTES)
+
         const timestamp = Date.now()
         const randomString = Math.random().toString(36).substring(2, 15)
-        const fileExt = file.name.split('.').pop()
-        const fileName = `article-${timestamp}-${randomString}.${fileExt}`
+        const fileName = `article-${timestamp}-${randomString}.${ext}`
         const filePath = `articles/${fileName}`
-
-        const arrayBuffer = await file.arrayBuffer()
-        const buffer = Buffer.from(arrayBuffer)
 
         const { data, error } = await authenticatedSupabase.storage
           .from('media')
           .upload(filePath, buffer, {
-            contentType: file.type,
+            contentType,
             cacheControl: '31536000',
             upsert: false,
           })
@@ -111,6 +147,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         await auditHelpers.logUserAction(user.userId, 'FILE_UPLOAD', 'image', undefined, {
           file_path: data.path,
           originalSizeBytes: file.size,
+          convertedSizeBytes: sizeBytes,
         })
 
         return successResponse(

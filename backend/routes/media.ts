@@ -1,35 +1,58 @@
 import { Elysia, t } from 'elysia'
 
-// 1. Get the public client from the new safe location
-import { supabase } from '@/lib/supabase/client' 
+// Public (anon) client: read-only routes below
+import { supabase } from '@/lib/supabase/client'
 
-// 2. Get the admin/authenticated client from the server-only config
+// Server-only service-role client: used for the write route
 import { authenticatedSupabase } from '@/backend/config/database'
 
-// Added requireAdmin to the imports below
-import { authMiddleware, requireAdminOrPublisher, requireAdmin, assertUser } from '@/backend/middleware/auth'
+import { authMiddleware, assertUser } from '@/backend/middleware/auth'
 import { auditHelpers } from '@/backend/middleware/audit'
-import { errorHandler, throwValidationError, throwNotFoundError } from '@/backend/middleware/error'
-import { CreateMediaSchema, UpdateMediaSchema } from '@/backend/schemas/media'
+import {
+  errorHandler,
+  throwValidationError,
+  throwNotFoundError,
+  throwAuthorizationError
+} from '@/backend/middleware/error'
+import { CreateMediaSchema } from '@/backend/schemas/media'
 import { successResponse } from '@/backend/utils/response'
 import { formatPaginationResponse } from '@/backend/utils/helpers'
+
+// The admin UI only creates media rows (BannerSection, NewsSection) after an
+// upload. Update and delete routes were unused and have been removed; articles
+// and banners clean up their own media. Writes are limited to the sections
+// that actually use them.
+const MEDIA_WRITE_SECTIONS = ['news', 'banners'] as const
+
+const MAX_LIMIT = 100
 
 export const mediaRoutes = new Elysia({ prefix: '/media' })
   .use(errorHandler)
 
+  // ── Public reads ────────────────────────────────────────────────────────────
+
   .get('/', async ({ query }) => {
-    const page            = parseInt(query.page             as string) || 1
-    const limit           = parseInt(query.limit            as string) || 10
-    const mediaType       = query.media_type       as string
-    const relatedArticleId = query.related_article_id as string
-    const relatedEventId  = query.related_event_id  as string
-    const relatedBannerId = query.related_banner_id as string
+    const page  = Math.max(parseInt(query.page as string) || 1, 1)
+    const limit = Math.min(Math.max(parseInt(query.limit as string) || 10, 1), MAX_LIMIT)
+
+    const mediaType        = query.media_type        as string | undefined
+    const relatedArticleId = query.related_article_id as string | undefined
+    const relatedEventId   = query.related_event_id   as string | undefined
+    const relatedBannerId  = query.related_banner_id  as string | undefined
+
+    const articleId = relatedArticleId ? parseInt(relatedArticleId) : undefined
+    const eventId   = relatedEventId   ? parseInt(relatedEventId)   : undefined
+    const bannerId  = relatedBannerId  ? parseInt(relatedBannerId)  : undefined
+
+    if ([articleId, eventId, bannerId].some((v) => v !== undefined && Number.isNaN(v))) {
+      throwValidationError('Related ids must be numbers')
+    }
 
     let countQuery = supabase.from('media').select('*', { count: 'exact', head: true })
-    if (mediaType)        countQuery = countQuery.eq('media_type',         mediaType)
-    if (relatedArticleId) countQuery = countQuery.eq('related_article_id', parseInt(relatedArticleId))
-    if (relatedEventId)   countQuery = countQuery.eq('related_event_id',   parseInt(relatedEventId))
-    if (relatedBannerId)  countQuery = countQuery.eq('related_banner_id',  parseInt(relatedBannerId))
+    if (mediaType)               countQuery = countQuery.eq('media_type',         mediaType)
+    if (articleId !== undefined) countQuery = countQuery.eq('related_article_id', articleId)
+    if (eventId   !== undefined) countQuery = countQuery.eq('related_event_id',   eventId)
+    if (bannerId  !== undefined) countQuery = countQuery.eq('related_banner_id',  bannerId)
 
     const { count, error: countError } = await countQuery
     if (countError) throw new Error('Failed to fetch media count')
@@ -38,10 +61,10 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
     const to   = page * limit - 1
 
     let dataQuery = supabase.from('media').select('*').order('order_index', { ascending: true }).range(from, to)
-    if (mediaType)        dataQuery = dataQuery.eq('media_type',         mediaType)
-    if (relatedArticleId) dataQuery = dataQuery.eq('related_article_id', parseInt(relatedArticleId))
-    if (relatedEventId)   dataQuery = dataQuery.eq('related_event_id',   parseInt(relatedEventId))
-    if (relatedBannerId)  dataQuery = dataQuery.eq('related_banner_id',  parseInt(relatedBannerId))
+    if (mediaType)               dataQuery = dataQuery.eq('media_type',         mediaType)
+    if (articleId !== undefined) dataQuery = dataQuery.eq('related_article_id', articleId)
+    if (eventId   !== undefined) dataQuery = dataQuery.eq('related_event_id',   eventId)
+    if (bannerId  !== undefined) dataQuery = dataQuery.eq('related_banner_id',  bannerId)
 
     const { data, error } = await dataQuery
     if (error) throw new Error('Failed to fetch media')
@@ -51,6 +74,8 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
 
   .get('/:id', async ({ params }) => {
     const mediaId = parseInt(params.id)
+    if (Number.isNaN(mediaId)) throwValidationError('Invalid media id')
+
     const { data, error } = await supabase.from('media').select('*').eq('media_id', mediaId).single()
     if (error || !data) throwNotFoundError('Media')
     return successResponse(data)
@@ -58,27 +83,40 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
     params: t.Object({ id: t.String() })
   })
 
+  // ── Protected write ─────────────────────────────────────────────────────────
+
   .use(authMiddleware)
 
   .post('/', async ({ body, user }) => {
     assertUser(user)
-    const validated = CreateMediaSchema.parse(body)
+
+    // Only users who manage news or banners may register media rows.
+    const permissions = user.permissions ?? []
+    if (!MEDIA_WRITE_SECTIONS.some((section) => permissions.includes(section))) {
+      throwAuthorizationError('You need the News or Banners permission to add media')
+    }
+
+    const parsed = CreateMediaSchema.safeParse(body)
+    if (!parsed.success) throwValidationError('Invalid media data', parsed.error.issues)
+    const validated = parsed.data!
+
+    const now = new Date().toISOString()
 
     const { data, error } = await authenticatedSupabase
       .from('media')
       .insert({
         file_path:           validated.file_path,
-        media_type:           validated.media_type,
+        media_type:          validated.media_type,
         caption:             validated.caption,
         uploaded_by:         user.userId,
-        related_article_id:   validated.related_article_id,
-        related_event_id:     validated.related_event_id,
-        related_banner_id:    validated.related_banner_id,
+        related_article_id:  validated.related_article_id,
+        related_event_id:    validated.related_event_id,
+        related_banner_id:   validated.related_banner_id,
         related_official_id: validated.related_official_id,
         related_seal_id:     validated.related_seal_id,
         order_index:         validated.order_index,
-        created_at:           new Date().toISOString(),
-        updated_at:           new Date().toISOString()
+        created_at:          now,
+        updated_at:          now
       })
       .select('*')
       .single()
@@ -96,114 +134,13 @@ export const mediaRoutes = new Elysia({ prefix: '/media' })
   }, {
     body: t.Object({
       file_path:           t.Optional(t.String()),
-      media_type:           t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')]),
+      media_type:          t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')]),
       caption:             t.Optional(t.Nullable(t.String())),
-      related_article_id:   t.Optional(t.Nullable(t.Number())),
-      related_event_id:     t.Optional(t.Nullable(t.Number())),
-      related_banner_id:    t.Optional(t.Nullable(t.Number())),
+      related_article_id:  t.Optional(t.Nullable(t.Number())),
+      related_event_id:    t.Optional(t.Nullable(t.Number())),
+      related_banner_id:   t.Optional(t.Nullable(t.Number())),
       related_official_id: t.Optional(t.Nullable(t.Number())),
       related_seal_id:     t.Optional(t.Nullable(t.Number())),
       order_index:         t.Optional(t.Number({ default: 0 }))
     })
-  })
-
-  .patch('/:id', async ({ params, body, user }) => {
-    assertUser(user)
-    const mediaId   = parseInt(params.id)
-    const validated = UpdateMediaSchema.parse(body)
-
-    const { data: currentMedia, error: fetchError } = await authenticatedSupabase
-      .from('media').select('*').eq('media_id', mediaId).single()
-
-    if (fetchError || !currentMedia) throwNotFoundError('Media')
-
-    if (user.role === 'uploader' && currentMedia.uploaded_by !== user.userId) {
-      throwValidationError('You can only update your own media')
-    }
-
-    const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() }
-    if (validated.file_path)             updateData.file_path             = validated.file_path
-    if (validated.media_type)            updateData.media_type            = validated.media_type
-    if (validated.caption             !== undefined) updateData.caption             = validated.caption
-    if (validated.related_article_id  !== undefined) updateData.related_article_id  = validated.related_article_id
-    if (validated.related_event_id    !== undefined) updateData.related_event_id    = validated.related_event_id
-    if (validated.related_banner_id   !== undefined) updateData.related_banner_id   = validated.related_banner_id
-    if (validated.related_official_id !== undefined) updateData.related_official_id = validated.related_official_id
-    if (validated.related_seal_id     !== undefined) updateData.related_seal_id     = validated.related_seal_id
-    if (validated.order_index         !== undefined) updateData.order_index         = validated.order_index
-
-    const { data, error } = await authenticatedSupabase
-      .from('media').update(updateData).eq('media_id', mediaId).select('*').single()
-
-    if (error || !data) throw new Error('Failed to update media')
-
-    await auditHelpers.logUserAction(user.userId, 'UPDATE', 'media', mediaId, {
-      updated_by: user.userId,
-      changes:     validated
-    })
-
-    return successResponse(data, 'Media updated successfully')
-  }, {
-    params: t.Object({ id: t.String() }),
-    body: t.Object({
-      file_path:           t.Optional(t.String()),
-      media_type:           t.Optional(t.Union([t.Literal('image'), t.Literal('video'), t.Literal('audio')])),
-      caption:             t.Optional(t.Nullable(t.String())),
-      related_article_id:   t.Optional(t.Nullable(t.Number())),
-      related_event_id:     t.Optional(t.Nullable(t.Number())),
-      related_banner_id:    t.Optional(t.Nullable(t.Number())),
-      related_official_id: t.Optional(t.Nullable(t.Number())),
-      related_seal_id:     t.Optional(t.Nullable(t.Number())),
-      order_index:         t.Optional(t.Number())
-    })
-  })
-
-  .use(requireAdminOrPublisher())
-
-  .delete('/:id', async ({ params, user }) => {
-    assertUser(user)
-    const mediaId = parseInt(params.id)
-
-    const { data: existingMedia, error: fetchError } = await authenticatedSupabase
-      .from('media').select('media_id, file_path, media_type').eq('media_id', mediaId).single()
-
-    if (fetchError || !existingMedia) throwNotFoundError('Media')
-
-    const { error } = await authenticatedSupabase.from('media').delete().eq('media_id', mediaId)
-    if (error) throw new Error('Failed to delete media')
-
-    await auditHelpers.logFileDelete(user.userId, existingMedia!.media_type, existingMedia!.file_path, existingMedia!.media_id)
-    await auditHelpers.logUserAction(user.userId, 'DELETE', 'media', mediaId, {
-      deleted_by: user.userId,
-      file_path:  existingMedia!.file_path,
-      media_type: existingMedia!.media_type
-    })
-
-    return successResponse(null, 'Media deleted successfully')
-  }, {
-    params: t.Object({ id: t.String() })
-  })
-
-  .use(requireAdmin())
-
-  .delete('/bulk', async ({ body, user }) => {
-    assertUser(user)
-    const { media_ids } = body as { media_ids: number[] }
-
-    if (!media_ids || !Array.isArray(media_ids) || media_ids.length === 0) {
-      throwValidationError('media_ids must be a non-empty array')
-    }
-
-    const { error } = await authenticatedSupabase.from('media').delete().in('media_id', media_ids)
-    if (error) throw new Error('Failed to bulk delete media')
-
-    await auditHelpers.logUserAction(user.userId, 'BULK_DELETE', 'media', undefined, {
-      deleted_by: user.userId,
-      media_ids,
-      count:      media_ids.length
-    })
-
-    return successResponse(null, `Successfully deleted ${media_ids.length} media items`)
-  }, {
-    body: t.Object({ media_ids: t.Array(t.Number()) })
   })

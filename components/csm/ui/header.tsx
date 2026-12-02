@@ -644,7 +644,10 @@ function MobileFilterBar({
       if (rowRef.current && !rowRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close(true);
+      if (e.key !== "Escape") return;
+      // An open calendar handles its own Escape first; a second Escape then closes the panel.
+      if (rowRef.current?.querySelector('[aria-label="Choose dates"]')) return;
+      close(true);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -690,6 +693,8 @@ function MobileFilterBar({
 
       <ExportMenu
         compact
+        // The Filter panel (z-30) would cover the export menu (z-20), so close it first.
+        onOpen={() => setOpen(false)}
         onExport={onExport}
         exporting={exporting}
         dataExportDisabled={exportDisabled}
@@ -754,10 +759,12 @@ const EXPORT_OPTIONS: { action: ExportFormat; label: string; icon: LucideIcon }[
 ];
 
 function ExportMenu({
-  onExport, exporting, dataExportDisabled, dataExportDisabledReason, compact = false,
+  onExport, exporting, dataExportDisabled, dataExportDisabledReason, compact = false, onOpen,
 }: {
   // Phones: a round icon-only button (no text).
   compact?: boolean;
+  // Called when the menu is about to open (the phone bar uses it to close the Filter panel).
+  onOpen?: () => void;
   onExport: (format: ExportFormat) => void;
   exporting: boolean;
   dataExportDisabled: boolean;
@@ -801,10 +808,12 @@ function ExportMenu({
     if (isDisabled) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
+      if (!open) onOpen?.();
       setOpen(true);
       focusItem(0);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
+      if (!open) onOpen?.();
       setOpen(true);
       focusItem(EXPORT_OPTIONS.length - 1);
     } else if (e.key === "Escape" && open) {
@@ -849,7 +858,10 @@ function ExportMenu({
       <button
         ref={buttonRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen((v) => !v);
+        }}
         onKeyDown={handleButtonKeyDown}
         disabled={isDisabled}
         aria-haspopup="menu"
@@ -1047,7 +1059,7 @@ function OfficeCombobox({
           }}
           onKeyDown={handleKeyDown}
           // text-base prevents iOS Safari auto-zoom on focus; sm+ scales back to text-sm
-          className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-sm focus:outline-none sm:text-sm ${
+          className={`w-full rounded-lg border py-1.5 pl-8 pr-7 text-base focus:outline-none sm:text-sm ${
             locked
               ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-500"
               : "cursor-text border-slate-200 bg-white text-slate-700 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30"

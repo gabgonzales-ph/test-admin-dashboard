@@ -76,6 +76,10 @@ export function EntryForm({
   const [saved, setSaved] = useState<string | null>(null);
   const [hasSaved, setHasSaved] = useState(false);
 
+  // Synchronous lock against double submits. `submitting` is state, so two fast clicks can both
+  // see it as false before the re-render disables the button; a ref changes immediately.
+  const inFlight = useRef(false);
+
   const topRef = useRef<HTMLDivElement>(null);
   const fieldRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const registerField = (name: string) => (el: HTMLDivElement | null) => { fieldRefs.current[name] = el; };
@@ -161,7 +165,8 @@ export function EntryForm({
   };
 
   const submit = async () => {
-    if (error) return;
+    if (error || inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     setServerError("");
     try {
@@ -202,6 +207,7 @@ export function EntryForm({
     } catch (e) {
       setServerError(e instanceof Error ? e.message : t.errGeneric);
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -256,7 +262,7 @@ export function EntryForm({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-4 py-2.5 text-[13.5px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-40">
               <ArrowLeft className="h-3.5 w-3.5" /> {t.reviewBack}
             </button>
-            <button type="button" onClick={submit} disabled={submitting}
+            <button type="button" onClick={submit} disabled={submitting} aria-busy={submitting}
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-[13.5px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
               {submitting
                 ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {t.reviewSaving}</>
