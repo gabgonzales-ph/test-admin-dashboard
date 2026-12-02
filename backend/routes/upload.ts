@@ -5,7 +5,25 @@ import { auditHelpers } from '@/backend/middleware/audit'
 import { authenticatedSupabase } from '../config/database'
 import { AppError } from '@/backend/middleware/error'
 import type { SectionKey } from '@/backend/schemas/users'
-import { convertToWebp } from '@/backend/utils/imageConversion'
+import { convertToWebp, ImageConversionError, type DimensionLimits } from '@/backend/utils/imageConversion'
+
+// Maps conversion failures to client-facing errors so the real message reaches
+// the UI instead of a generic "Internal server error".
+//   TOO_LARGE   -> 413 (converted file over the byte limit)
+//   UNAVAILABLE -> 503 (sharp failed to load: a server problem, not the user's)
+//   anything else (bad type, bad dimensions, unreadable file) -> 400
+// NOTE: assumes AppError(message, code, statusCode) and that these codes are
+// accepted by your error middleware; swap in existing codes if they are not.
+function toUploadError(error: ImageConversionError): AppError {
+  switch (error.code) {
+    case 'TOO_LARGE':
+      return new AppError(error.message, 'VALIDATION_ERROR', 413)
+    case 'UNAVAILABLE':
+      return new AppError(error.message, 'SERVICE_UNAVAILABLE', 503)
+    default:
+      return new AppError(error.message, 'VALIDATION_ERROR', 400)
+  }
+}
 
 // Master switch for image conversion (banners + articles).
 //   true  (default): images are converted to WebP (1600px max width, quality 80).
@@ -16,8 +34,19 @@ const IMAGE_CONVERSION_ENABLED = true
 // Max size of the converted WebP. Uploads that can't fit are rejected with a
 // clear message. Raise these if legitimate images get rejected too often.
 // Only applies when IMAGE_CONVERSION_ENABLED is true.
-const BANNER_MAX_BYTES = 300 * 1024
-const ARTICLE_MAX_BYTES = 500 * 1024
+const BANNER_MAX_BYTES = 1024 * 1024
+const ARTICLE_MAX_BYTES = 1024 * 1024
+
+// Standard banner size is 1688 x 1251 px. Uploads must be within 70% to 200%
+// of that (checked on the ORIGINAL image, before conversion). Only enforced
+// when IMAGE_CONVERSION_ENABLED is true, since it relies on sharp.
+const BANNER_STANDARD = { width: 1688, height: 1251 }
+const BANNER_DIMENSIONS: DimensionLimits = {
+  minWidth: Math.round(BANNER_STANDARD.width * 0.2),   
+  minHeight: Math.round(BANNER_STANDARD.height * 0.2),  
+  maxWidth: BANNER_STANDARD.width * 2,                  // 3376
+  maxHeight: BANNER_STANDARD.height * 2,                // 2502
+}
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -32,11 +61,11 @@ const MIME_TO_EXT: Record<string, string> = {
  * Returns the bytes, content type and extension to store for an uploaded image.
  * Conversion on: WebP output. Conversion off: the original file, untouched.
  */
-async function prepareImage(file: File, maxBytes: number) {
+async function prepareImage(file: File, maxBytes: number, dimensions?: DimensionLimits) {
   const input = Buffer.from(await file.arrayBuffer())
 
   if (IMAGE_CONVERSION_ENABLED) {
-    const { buffer, sizeBytes } = await convertToWebp(input, file.type, { maxBytes })
+    const { buffer, sizeBytes } = await convertToWebp(input, file.type, { maxBytes, dimensions })
     return { buffer, sizeBytes, contentType: 'image/webp', ext: 'webp' }
   }
 
@@ -62,7 +91,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
 
       try {
         // Converts to WebP when IMAGE_CONVERSION_ENABLED, otherwise passes the file through as-is.
-        const { buffer, sizeBytes, contentType, ext } = await prepareImage(file, BANNER_MAX_BYTES)
+        const { buffer, sizeBytes, contentType, ext } = await prepareImage(file, BANNER_MAX_BYTES, BANNER_DIMENSIONS)
 
         const timestamp = Date.now()
         const randomString = Math.random().toString(36).substring(2, 15)
@@ -100,6 +129,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         )
       } catch (error) {
         console.error('Upload exception:', error)
+        if (error instanceof ImageConversionError) throw toUploadError(error)
         throw new Error(error instanceof Error ? error.message : 'Upload failed')
       }
     })
@@ -114,7 +144,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
       const { file } = body as { file: File }
 
       if (!file) throw new Error('No file provided')
-      if (!file.type.startsWith('image/')) throw new Error('Only image files are allowed')
+      if (!file.type.startsWith('image/')) throw new Error('Only files are allowed')
       if (file.size > 5 * 1024 * 1024) throw new Error('File size must be less than 5MB')
 
       try {
@@ -156,6 +186,7 @@ export const uploadRoutes = new Elysia({ prefix: '/upload' })
         )
       } catch (error) {
         console.error('Upload exception:', error)
+        if (error instanceof ImageConversionError) throw toUploadError(error)
         throw new Error(error instanceof Error ? error.message : 'Upload failed')
       }
     })

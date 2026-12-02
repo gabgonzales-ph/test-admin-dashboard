@@ -40,6 +40,26 @@ interface BannerFormData {
 
 type ViewMode = 'grid' | 'list';
 
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const IMAGE_TOO_LARGE_MESSAGE = 'Image is too large';
+
+// Maps an upload failure to a message shown inline in the modal, or null when
+// it should fall back to the generic alert.
+//  - Pixel-size rejections ("Image dimensions too small (Min ...)", "Image
+//    dimensions too large (Max ...)") are shown with the server's own message.
+//  - File-size rejections (HTTP 413, over the upload limit, or still too big after
+//    compression) show "Image is too large".
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const getInlineUploadError = (e: any): string | null => {
+  const status = e?.status ?? e?.statusCode ?? e?.error?.status ?? e?.error?.statusCode;
+  const message = String(e?.error?.message ?? e?.message ?? '');
+  if (/^Image dimensions too (small|large)/i.test(message)) return message;
+  if (status === 413 || /after compression|must be less than|too large/i.test(message)) {
+    return IMAGE_TOO_LARGE_MESSAGE;
+  }
+  return null;
+};
+
 const fadeInUp = {
   hidden:  { opacity: 0, y: 20 },
   visible: { opacity: 1, y: 0  },
@@ -63,6 +83,7 @@ export default function BannerSection() {
   const [reorderItems,   setReorderItems]   = useState<Banner[]>([]);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadProgress, setUploadProgress] = useState('');
+  const [uploadError,    setUploadError]    = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState<BannerFormData>({
@@ -107,6 +128,15 @@ const handleFileSelect = async (
   const file = e.target.files?.[0];
   if (!file) return;
 
+  setUploadError("");
+
+  // Reject oversized files up front; the server enforces the same limit.
+  if (file.size > MAX_UPLOAD_BYTES) {
+    setUploadError(IMAGE_TOO_LARGE_MESSAGE);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    return;
+  }
+
   setUploadingImage(true);
   setUploadProgress("Uploading image...");
 
@@ -131,6 +161,13 @@ const handleFileSelect = async (
   } catch (e: any) {
     console.error("Upload error:", e);
 
+    // Stay in the modal and show an inline message instead of an alert.
+    const inlineError = getInlineUploadError(e);
+    if (inlineError) {
+      setUploadError(inlineError);
+      return;
+    }
+
     alert(
       e?.error?.message ||
       e?.message ||
@@ -148,6 +185,7 @@ const handleFileSelect = async (
 
   const openCreateModal = () => {
     setModalMode('create');
+    setUploadError('');
     setFormData({ title: '', description: '', image_path: '', link_url: '', active: true });
     setSelectedBanner(null);
     setIsModalOpen(true);
@@ -155,6 +193,7 @@ const handleFileSelect = async (
 
   const openEditModal = (banner: Banner) => {
     setModalMode('edit');
+    setUploadError('');
     setFormData({
       title:       banner.title       || '',
       description: banner.description || '',
@@ -591,7 +630,7 @@ const handleFileSelect = async (
                       <div className="aspect-video bg-gray-100 rounded-lg overflow-hidden mb-4 relative">
                         <Image src={formData.image_path} alt="Preview" fill className="object-cover" />
                         {!uploadingImage && (
-                          <button type="button" onClick={() => setFormData(prev => ({ ...prev, image_path: '' }))} className="absolute top-2 right-2 p-2 bg-red-500 text-white rounded-lg hover:bg-red-600">
+                          <button type="button" onClick={() => { setUploadError(''); setFormData(prev => ({ ...prev, image_path: '' })); }} className="absolute top-2 right-2 p-2 bg-red-500 text-white rounded-lg hover:bg-red-600">
                             <X size={16} />
                           </button>
                         )}
@@ -605,7 +644,10 @@ const handleFileSelect = async (
                         : <><UploadIcon size={16} /><span>{formData.image_path ? 'Replace Image' : 'Upload Image'}</span></>
                       }
                     </button>
-                    <p className="text-xs text-gray-500 mt-2">Upload an image (Max 5MB)</p>
+                    {uploadError && (
+                      <p role="alert" className="text-sm text-red-600 mt-2">{uploadError}</p>
+                    )}
+                    <p className="text-xs text-gray-500 mt-2">Recommended size: 1688 × 1251 px (Max 5MB).</p>
                   </div>
 
                   <div>
