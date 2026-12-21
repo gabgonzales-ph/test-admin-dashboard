@@ -37,7 +37,7 @@ const IMAGE_CONVERSION_ENABLED = true
 const BANNER_MAX_BYTES = 1024 * 1024
 const ARTICLE_MAX_BYTES = 1024 * 1024
 
-// Standard banner size is 1688 x 1251 px. Uploads must be within 70% to 200%
+// Standard banner size is 1688 x 1251 px. Uploads must be within 20% to 200%
 // of that (checked on the ORIGINAL image, before conversion). Only enforced
 // when IMAGE_CONVERSION_ENABLED is true, since it relies on sharp.
 const BANNER_STANDARD = { width: 1688, height: 1251 }

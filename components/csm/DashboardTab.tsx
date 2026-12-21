@@ -147,12 +147,17 @@ export default function DashboardTab({
     );
   }
 
+  // Wait for the access scope so the office field never renders with the wrong value.
+  if (!scope) {
+    return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+  }
+
   return (
     <div className="relative">
       <div className="space-y-6">
         <CSMHeader
           offices={offices}
-          officeId={officeId}
+          officeId={restricted ? scope.office_id ?? "" : officeId}
           setOfficeId={setOfficeLocked}
           dateFrom={dateFrom}
           dateTo={dateTo}

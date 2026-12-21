@@ -13,8 +13,8 @@ import React, {
   useCallback,
   ReactNode,
 } from 'react'
-import { useRouter } from 'next/navigation'
 import { signIn, signOut, useSession, authClient } from '@/lib/betterAuth/auth-client'
+import { clearMemo } from '@/lib/csm/csmData'
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -78,7 +78,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 // ── Provider ───────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const router = useRouter()
 
   // BetterAuth reactive session hook — re-renders on session change
   const { data: session, isPending } = useSession()
@@ -95,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (username: string, password: string): Promise<LoginResult> => {
+      clearMemo() // nothing cached for a previous account may carry over
       const result = await signIn.username({ username, password })
 
       if (result.error) {
@@ -147,12 +147,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       await signOut()
+      clearMemo()
 
       const redirectUrl = reason === 'manual' ? '/login' : `/login?reason=${reason}`
-      router.push(redirectUrl)
-      router.refresh()
+      // Full page load: drops every in-memory cache and component state of this account
+      window.location.replace(redirectUrl)
     },
-    [router],
+    [],
   )
 
   // ── Helpers ────────────────────────────────────────────────────────────────
