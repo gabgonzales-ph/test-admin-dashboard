@@ -240,8 +240,6 @@ export function EntryForm({
         return [`SQD${i}`, idx >= 0 ? t.sqdOptions[idx] : null];
       }),
     ];
-    const blankCount = answers.filter(([, v]) => v === null).length;
-    // Contact details and comments are often blank, so they are not part of the blank count.
     const extras: [string, string][] = [
       [L.name, form.clientName.trim() || "—"],
       [L.contact, form.contactNo.trim() || "—"],
@@ -253,11 +251,6 @@ export function EntryForm({
         {!external && <LangToggle lang={lang} onChange={setLang} label={t.languageLabel} />}
         <Section title={t.reviewTitle}>
           <p className="text-[12.5px] text-amber-700">{t.reviewWarning}</p>
-          {blankCount > 0 && (
-            <p className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-800">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {t.reviewBlankCount(blankCount)}
-            </p>
-          )}
           <dl className="divide-y divide-slate-100 text-sm">
             {[...answers, ...extras].map(([k, v]) => (
               <div key={k} className="grid grid-cols-3 gap-3 py-2">

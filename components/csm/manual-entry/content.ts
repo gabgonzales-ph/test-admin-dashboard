@@ -107,8 +107,6 @@ const en = {
   reviewWarning:
     "Entries can't be edited or deleted after submission. Check every answer against the paper form.",
   reviewBlank: "Not answered",
-  reviewBlankCount: (n: number) =>
-    `${n} ${n === 1 ? "item is" : "items are"} blank. Check that ${n === 1 ? "it is" : "they are"} also blank on the paper form.`,
   reviewDateBlank: (date: string) => `Blank. Will be filed under ${date} (date of encoding).`,
   reviewBack: "Back to edit",
   reviewSaving: "Saving...",
@@ -218,8 +216,6 @@ const tl: Content = {
   reviewWarning:
     "Hindi na maaaring i-edit o burahin ang mga entry pagkatapos isumite. Suriing mabuti ang bawat sagot laban sa papel na form.",
   reviewBlank: "Walang sagot",
-  reviewBlankCount: (n: number) =>
-    `${n} item ang blangko. Tiyaking blangko rin ${n === 1 ? "ito" : "ang mga ito"} sa papel na form.`,
   reviewDateBlank: (date: string) => `Blangko. Itatala sa ${date} (petsa ng pag-encode).`,
   reviewBack: "Bumalik sa pag-edit",
   reviewSaving: "Sine-save...",
