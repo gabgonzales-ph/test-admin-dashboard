@@ -18,6 +18,9 @@ export interface Finding {
   allowedFocusAreas: string[];
 }
 
+// Stored as the service when a written form has none; csm_response_stats also uses it for null.
+export const NO_SERVICE_LABEL = "Not specified";
+
 export const MIN_RESPONSES = 10;
 export const MIN_ELIGIBLE = { sqd: 5, cc: 5, service: 3 } as const;
 export const VERY_SMALL_SERVICE_MAX = 4;

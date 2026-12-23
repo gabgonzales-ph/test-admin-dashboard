@@ -377,7 +377,7 @@ export default function ActivityLogsSection({ userRole }: ActivityLogsSectionPro
 
                           {log.entity_type === 'csm_response' && (
                             <p className="mt-1 text-sm text-gray-600">
-                              {String(log.changes?.service ?? '')} · {String(log.changes?.office_name ?? '')}
+                              {String(log.changes?.service ?? 'No service specified')} · {String(log.changes?.office_name ?? '')}
                             </p>
                           )}
                         </div>

@@ -39,6 +39,8 @@ export const LANG_LABELS: Record<Lang, string> = { en: "English", tl: "Tagalog" 
 
 const en = {
   languageLabel: "",
+  blankNote:
+    "No field is required. If the client left an item blank on the paper form, leave it blank here. Click a selected answer again to clear it.",
   sectionRespondent: "1. Respondent information",
   sectionCc: "2. Citizen's Charter",
   sectionSqd: "3. Service quality",
@@ -47,16 +49,17 @@ const en = {
   clientTypeLabel: "Client type",
   clientTypes: { citizen: "Citizen", business: "Business", government: "Government" } as Record<ClientType, string>,
   dateLabel: "Date of Response / Transaction",
+  dateBlankNote: "If left blank, the date of encoding is used.",
   sexLabel: "Sex",
   sexOptions: { male: "Male", female: "Female" } as Record<Sex, string>,
-  optionalTag: "(optional)",
   ageLabel: "Age",
   agePlaceholder: "e.g. 34",
   regionLabel: "Region of Residence",
   regionPlaceholder: "Select region",
   regionLoading: "Loading regions...",
   serviceLabel: "Service Availed",
-  servicePlaceholder: "Select a service",
+  // Default choice. The server stores this same text (NO_SERVICE_LABEL) in both languages.
+  serviceNotSpecified: "Not specified",
   serviceNoneMsg: "No services listed for this office",
   ccIntro:
     "Please select the answer that corresponds to the client's experience with this office's Citizen's Charter (CC), an official document reflecting the office's services, requirements, fees, and processing times.",
@@ -103,6 +106,10 @@ const en = {
   reviewTitle: "Review before submitting",
   reviewWarning:
     "Entries can't be edited or deleted after submission. Check every answer against the paper form.",
+  reviewBlank: "Not answered",
+  reviewBlankCount: (n: number) =>
+    `${n} ${n === 1 ? "item is" : "items are"} blank. Check that ${n === 1 ? "it is" : "they are"} also blank on the paper form.`,
+  reviewDateBlank: (date: string) => `Blank. Will be filed under ${date} (date of encoding).`,
   reviewBack: "Back to edit",
   reviewSaving: "Saving...",
   reviewConfirm: "Confirm and Submit",
@@ -124,16 +131,9 @@ const en = {
 
   errContactNo: "Enter a valid contact number (digits, spaces, + - ( ) only).",
   errEmail: "Enter a valid email address.",
-  errClientType: "Please select a client type.",
-  errDate: "Please enter the transaction date.",
+  errEmptyForm: "The form is empty. Enter at least one answer besides the date.",
   errFutureDate: "The transaction date cannot be in the future.",
-  errRegion: "Please select the region of residence.",
-  errService: "Please select the service availed.",
   errAge: "Please enter a valid age.",
-  errCc1: "Please answer CC1.",
-  errCc2: "Please answer CC2.",
-  errCc3: "Please answer CC3.",
-  errSqd: "Please rate all service quality statements.",
   errRegionsLoad: "Couldn't load regions. Please refresh the page.",
   errGeneric: "Something went wrong. Please try again.",
 };
@@ -142,6 +142,8 @@ export type Content = typeof en;
 
 const tl: Content = {
   languageLabel: "",
+  blankNote:
+    "Walang field na kailangang punan. Kung iniwang blangko ng kliyente ang isang item sa papel na form, iwan din itong blangko rito. I-click muli ang napiling sagot para alisin ito.",
   sectionRespondent: "1. Impormasyon ng Respondent",
   sectionCc: "2. Citizen's Charter",
   sectionSqd: "3. Kalidad ng Serbisyo",
@@ -150,16 +152,16 @@ const tl: Content = {
   clientTypeLabel: "Uri ng Kliyente",
   clientTypes: { citizen: "Mamamayan", business: "Negosyo", government: "Gobyerno (Empleyado o Ahensya)" },
   dateLabel: "Petsa",
+  dateBlankNote: "Kung iiwang blangko, ang petsa ng pag-encode ang gagamitin.",
   sexLabel: "Kasarian",
   sexOptions: { male: "Lalaki", female: "Babae" },
-  optionalTag: "(opsyonal)",
   ageLabel: "Edad",
   agePlaceholder: "hal. 34",
   regionLabel: "Rehiyon",
   regionPlaceholder: "Pumili ng rehiyon",
   regionLoading: "Nilo-load ang mga rehiyon...",
   serviceLabel: "Uri ng transaksyon o serbisyo",
-  servicePlaceholder: "Pumili ng serbisyo",
+  serviceNotSpecified: "Not specified",
   serviceNoneMsg: "Walang nakalistang serbisyo para sa opisinang ito",
   ccIntro:
     "Pumili ng sagot na tumutugma sa karanasan ng kliyente sa Citizen's Charter (CC) ng napuntahang opisina, isang opisyal na dokumentong naglalaman ng mga serbisyo, kinakailangan, bayarin, at oras ng pagproseso ng opisina.",
@@ -215,6 +217,10 @@ const tl: Content = {
   reviewTitle: "Suriin bago isumite",
   reviewWarning:
     "Hindi na maaaring i-edit o burahin ang mga entry pagkatapos isumite. Suriing mabuti ang bawat sagot laban sa papel na form.",
+  reviewBlank: "Walang sagot",
+  reviewBlankCount: (n: number) =>
+    `${n} item ang blangko. Tiyaking blangko rin ${n === 1 ? "ito" : "ang mga ito"} sa papel na form.`,
+  reviewDateBlank: (date: string) => `Blangko. Itatala sa ${date} (petsa ng pag-encode).`,
   reviewBack: "Bumalik sa pag-edit",
   reviewSaving: "Sine-save...",
   reviewConfirm: "Kumpirmahin at Isumite",
@@ -236,16 +242,9 @@ const tl: Content = {
 
   errContactNo: "Maglagay ng wastong numero ng telepono (mga numero, espasyo, at + - ( ) lamang).",
   errEmail: "Maglagay ng wastong email address.",
-  errClientType: "Pumili ng uri ng kliyente.",
-  errDate: "Ilagay ang petsa ng transaksyon.",
+  errEmptyForm: "Walang laman ang form. Maglagay ng kahit isang sagot bukod sa petsa.",
   errFutureDate: "Hindi maaaring nasa hinaharap ang petsa ng transaksyon.",
-  errRegion: "Pumili ng rehiyon.",
-  errService: "Pumili ng serbisyo.",
   errAge: "Maglagay ng wastong edad.",
-  errCc1: "Sagutan ang CC1.",
-  errCc2: "Sagutan ang CC2.",
-  errCc3: "Sagutan ang CC3.",
-  errSqd: "Lagyan ng rating ang lahat ng pahayag sa kalidad ng serbisyo.",
   errRegionsLoad: "Hindi ma-load ang mga rehiyon. Paki-refresh ang pahina.",
   errGeneric: "Nagkaproblema. Pakisubukang muli.",
 };

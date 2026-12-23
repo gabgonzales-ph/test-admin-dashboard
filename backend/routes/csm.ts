@@ -9,6 +9,7 @@ import { errorHandler, AppError } from "@/backend/middleware/error";
 import { resolveCsmScope, resolveOwnOffice } from "@/backend/utils/csm/csmScope";
 import { redactContactDetails } from "@/lib/csm/csmRedact";
 import { cleanOptional, isValidEmail, isValidContactNo } from "@/lib/csm/csmContact";
+import { NO_SERVICE_LABEL } from "@/backend/types/csm/csmInsights";
 import { auditHelpers } from "@/backend/middleware/audit";
 
 
@@ -540,11 +541,29 @@ export const csmStatsRoute = new Elysia()
     async ({ body, set, user, request }) => {
       const office = await resolveOwnOffice(user);
 
-      if (body.transactionDate > todayPH()) {
+      // Every item is optional because clients may leave items blank on the paper form. A blank
+      // item is saved as null (the service as "Not specified"), never as "Not Applicable", which is an answer of its own.
+      // Only a form with nothing but a date is rejected.
+      const { transactionDate: _date, ...answers } = body;
+      const empty = Object.values(answers).every(
+        (v) => v === undefined || (typeof v === "string" && v.trim() === ""),
+      );
+      if (empty) {
+        set.status = 422;
+        return errorResponse("CSM_WRITTEN_EMPTY", "The form is empty. Enter at least one answer besides the date.");
+      }
+
+      // The date decides the reporting year and the control number, so it is never saved blank:
+      // a form without a date is filed under the date of encoding. The review screen says so.
+      const transactionDate = body.transactionDate ?? todayPH();
+
+      if (transactionDate > todayPH()) {
         set.status = 422;
         return errorResponse("CSM_WRITTEN_FUTURE_DATE", "The transaction date cannot be in the future.");
       }
-      if (!office.services.includes(body.service)) {
+      // No service chosen: stored as "Not specified" rather than null.
+      const service = body.service ?? NO_SERVICE_LABEL;
+      if (service !== NO_SERVICE_LABEL && !office.services.includes(service)) {
         set.status = 422;
         return errorResponse("CSM_WRITTEN_BAD_SERVICE", "That service isn't listed for your office.");
       }
@@ -563,8 +582,8 @@ export const csmStatsRoute = new Elysia()
       }
 
       // CC1 = 4 (doesn't know the CC): CC2 and CC3 are N/A, as on the public form.
-      const cc2 = body.cc1 === 4 ? 5 : body.cc2;
-      const cc3 = body.cc1 === 4 ? 4 : body.cc3;
+      const cc2 = body.cc1 === 4 ? 5 : body.cc2 ?? null;
+      const cc3 = body.cc1 === 4 ? 4 : body.cc3 ?? null;
 
       const { data, error } = await authenticatedSupabase
         .from("csm_response")
@@ -572,15 +591,16 @@ export const csmStatsRoute = new Elysia()
           response_type: "written",
           office_id: office.id,
           office_name: office.name,
-          client_type: body.clientType,
-          transaction_date: body.transactionDate,
+          client_type: body.clientType ?? null,
+          transaction_date: transactionDate,
           sex: body.sex ?? null,
           age: body.age ?? null,
-          region: body.region,
-          service: body.service,
-          cc1: body.cc1, cc2, cc3,
-          sqd0: body.sqd0, sqd1: body.sqd1, sqd2: body.sqd2, sqd3: body.sqd3, sqd4: body.sqd4,
-          sqd5: body.sqd5, sqd6: body.sqd6, sqd7: body.sqd7, sqd8: body.sqd8,
+          region: body.region ?? null,
+          service,
+          cc1: body.cc1 ?? null, cc2, cc3,
+          sqd0: body.sqd0 ?? null, sqd1: body.sqd1 ?? null, sqd2: body.sqd2 ?? null,
+          sqd3: body.sqd3 ?? null, sqd4: body.sqd4 ?? null, sqd5: body.sqd5 ?? null,
+          sqd6: body.sqd6 ?? null, sqd7: body.sqd7 ?? null, sqd8: body.sqd8 ?? null,
           comments: redactContactDetails(body.comments)?.trim().slice(0, 1000) || null,
           client_name: clientName,
           contact_no: contactNo,
@@ -608,7 +628,7 @@ export const csmStatsRoute = new Elysia()
           control_no: data.control_no,
           office_id: office.id,
           office_name: office.name,
-          service: body.service,
+          service,
           transaction_date: data.transaction_date,
         },
         {
@@ -621,17 +641,18 @@ export const csmStatsRoute = new Elysia()
     },
     {
       body: t.Object({
-        clientType: t.Union([t.Literal("citizen"), t.Literal("business"), t.Literal("government")]),
-        transactionDate: t.String({ format: "date" }),
+        clientType: t.Optional(t.Union([t.Literal("citizen"), t.Literal("business"), t.Literal("government")])),
+        transactionDate: t.Optional(t.String({ format: "date" })),
         sex: t.Optional(t.Union([t.Literal("male"), t.Literal("female")])),
         age: t.Optional(t.Integer({ minimum: 1, maximum: 129 })),
-        region: t.String({ minLength: 1, maxLength: 200 }),
-        service: t.String({ minLength: 1, maxLength: 500 }),
-        cc1: t.Integer({ minimum: 1, maximum: 4 }),
-        cc2: t.Integer({ minimum: 1, maximum: 5 }),
-        cc3: t.Integer({ minimum: 1, maximum: 4 }),
-        sqd0: SQD_T, sqd1: SQD_T, sqd2: SQD_T, sqd3: SQD_T, sqd4: SQD_T,
-        sqd5: SQD_T, sqd6: SQD_T, sqd7: SQD_T, sqd8: SQD_T,
+        region: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+        service: t.Optional(t.String({ minLength: 1, maxLength: 500 })),
+        cc1: t.Optional(t.Integer({ minimum: 1, maximum: 4 })),
+        cc2: t.Optional(t.Integer({ minimum: 1, maximum: 5 })),
+        cc3: t.Optional(t.Integer({ minimum: 1, maximum: 4 })),
+        sqd0: t.Optional(SQD_T), sqd1: t.Optional(SQD_T), sqd2: t.Optional(SQD_T),
+        sqd3: t.Optional(SQD_T), sqd4: t.Optional(SQD_T), sqd5: t.Optional(SQD_T),
+        sqd6: t.Optional(SQD_T), sqd7: t.Optional(SQD_T), sqd8: t.Optional(SQD_T),
         clientName: t.Optional(t.String({ maxLength: 200 })),
         contactNo: t.Optional(t.String({ maxLength: 50 })),
         email: t.Optional(t.String({ maxLength: 254 })),

@@ -6,6 +6,7 @@ import {
   MIN_ELIGIBLE,
   VERY_SMALL_SERVICE_MAX,
   GAP_MARGIN,
+  NO_SERVICE_LABEL,
   type Finding,
   type CsmStats,
   type InsightsResult,
@@ -90,6 +91,7 @@ export function computeFindings(stats: CsmStats): InsightsResult {
 
   // SQDs: scores recomputed from counts so they stay unrounded.
   for (const r of stats.sqd ?? []) {
+    // total counts given answers only (blank ones are left out by csm_response_stats).
     const eligible = r.total - r.not_applicable;
     const positive = r.strongly_agree + r.agree;
 
@@ -169,7 +171,8 @@ export function computeFindings(stats: CsmStats): InsightsResult {
   );
 
   // Services: rating is the SQD0 score; n_eligible comes from the database.
-  const services = (stats.services ?? []).map((s) => {
+  // "Not specified" groups forms with a blank service; it is not a service to review.
+  const services = (stats.services ?? []).filter((s) => s.service !== NO_SERVICE_LABEL).map((s) => {
     const eligible = s.n_eligible ?? 0;
     const positive = Math.round(
       (s.overall_rating / 100) * eligible,

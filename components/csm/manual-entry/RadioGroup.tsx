@@ -3,13 +3,13 @@ import { choiceBtnClass } from "./content";
 
 // Shared control for CC/SQD single-choice questions.
 export function RadioGroup({
-  title, options, value, onChange, required, disabled, compact, helperText, fieldRef, errorText,
+  title, options, value, onChange, disabled, compact, helperText, fieldRef, errorText,
 }: {
   title: string;
   options: { value: number; label: string; icon?: LucideIcon; iconTone?: string }[];
   value: number | null;
-  onChange: (value: number) => void;
-  required?: boolean;
+  // null = the selected answer was clicked again, which clears it.
+  onChange: (value: number | null) => void;
   disabled?: boolean;
   compact?: boolean;
   helperText?: string;
@@ -19,7 +19,7 @@ export function RadioGroup({
   return (
     <div ref={fieldRef} className={disabled ? "opacity-50" : ""}>
       <p className="mb-2 text-[13px] font-medium leading-relaxed text-gray-700">
-        {title} {required && <span className="text-emerald-600">*</span>}
+        {title}
       </p>
       {helperText && <p className="mb-2 text-[12px] text-gray-400">{helperText}</p>}
       <div className={`grid gap-2 ${compact ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-1"}`}>
@@ -31,7 +31,8 @@ export function RadioGroup({
               key={opt.value}
               type="button"
               disabled={disabled}
-              onClick={() => onChange(opt.value)}
+              aria-pressed={selected}
+              onClick={() => onChange(selected ? null : opt.value)}
               className={choiceBtnClass(selected, disabled)}
             >
               {Icon ? (
